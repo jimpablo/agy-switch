@@ -2,7 +2,7 @@ import AgyCore
 import AppKit
 import SwiftUI
 
-/// 切换账号的窗口（DESIGN §8.1）。打开时自动开始；关掉窗口 = 取消，原来的登录不变。
+/// 切换账号的窗口（DESIGN §8.1）。用户点"开始登录"才开始（agy 会自己打开浏览器）；关掉窗口 = 取消，原来的登录不变。
 struct SwitchSheet: View {
     let flow: AccountSwitch
 
@@ -18,7 +18,6 @@ struct SwitchSheet: View {
         }
         .padding(20)
         .frame(width: 500)
-        .task { await flow.start() }
         // 不管怎么关掉的，都交还"切换中"的锁、结束 agy 进程（已经结束的话什么也不做）
         .onDisappear { Task { await flow.cancel() } }
     }
@@ -41,6 +40,16 @@ struct LoginFlowView: View {
     @ViewBuilder
     private var stepContent: some View {
         switch flow.step {
+        case .ready:
+            VStack(alignment: .leading, spacing: 8) {
+                Text("点“开始登录”后，agy 会自己在浏览器里打开 Google 登录页，一般是最近用过的那个 Chrome 窗口。")
+                Text(flow.isAdding
+                     ? "打开的不是要添加的那个号的 profile 也没关系：下一步可以复制链接，粘贴到那个号的 profile 里。"
+                     : "打开的不是这个号的 profile 也没关系：下一步可以在这个号的 Chrome 里重新打开。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
         case .checking, .starting:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
@@ -113,13 +122,12 @@ struct LoginFlowView: View {
         VStack(alignment: .leading, spacing: 12) {
             if flow.isAdding {
                 // 添加账号：还不知道是哪个号，没法按邮箱找 profile，让用户自己粘贴到那个号的 profile 里
-                instruction(1, "复制登录链接，粘贴到要添加的那个号的 Chrome profile 里打开：")
+                instruction(1, "agy 已经在浏览器里打开了登录页。不是要添加的那个号的 profile 时，复制链接，粘贴到那个号的 profile 里：")
                 Button(copied ? "已复制" : "复制链接", action: copyLink)
-                    .buttonStyle(.borderedProminent)
                     .padding(.leading, 24)
                 instruction(2, "确认页面上是要添加的账号，点“允许”，再在跳转后的页面点“复制授权码”。")
             } else {
-                instruction(1, "在这个账号的 Chrome 里打开登录页：")
+                instruction(1, "agy 已经在浏览器里打开了登录页。不是这个号的 profile 时，在这个号的 Chrome 里打开：")
                 HStack {
                     Button("在 Chrome 里打开") { Task { await flow.openInChrome() } }
                         .buttonStyle(.borderedProminent)
@@ -154,6 +162,7 @@ struct LoginFlowView: View {
                 .frame(width: 16, height: 16)
                 .background(.quaternary, in: Circle())
             Text(text)
+                .fixedSize(horizontal: false, vertical: true)   // 长文字换行，不截断
         }
     }
 
@@ -180,6 +189,12 @@ struct LoginFlowButtons: View {
 
     var body: some View {
         switch flow.step {
+        case .ready:
+            Button("取消") { dismiss() }
+                .keyboardShortcut(.cancelAction)
+            Button("开始登录") { Task { await flow.start() } }
+                .keyboardShortcut(.defaultAction)
+                .help("启动 agy 登录；agy 会自己在浏览器里打开 Google 登录页")
         case .succeeded:
             Button("完成") { dismiss() }
                 .keyboardShortcut(.defaultAction)

@@ -3,8 +3,9 @@ import Foundation
 import Observation
 
 // 切换账号的流程（DESIGN §8.1）：
+// 0. 等用户点"开始登录"：agy 一启动就会自己打开浏览器（agy 官方的做法，1.5.21 起），所以不自动开始；
 // 1. 检查 Antigravity.app 和 agy 有没有在运行（它们和本工具共用一份登录），在运行就请用户先退出；
-// 2. 启动 agy acp --login，拿到这一轮的登录链接；
+// 2. 启动 agy acp --login，拿到这一轮的登录链接（agy 同时在浏览器里打开它）；
 // 3. 用户在目标账号的 Chrome 里打开链接、点"允许"、复制授权码，粘贴回来；
 // 4. 把授权码交给 agy；成功时以 agy 说的邮箱为准，记为当前账号。
 // 每次切换都由用户发起，"允许"也由用户自己点（DESIGN §2）。
@@ -61,6 +62,8 @@ public struct SwitchEnvironment: Sendable {
 @Observable
 public final class AccountSwitch {
     public enum Step: Equatable, Sendable {
+        /// 还没开始，等用户点"开始登录"
+        case ready
         /// 正在检查有没有冲突的程序
         case checking
         /// 这些程序在运行，请用户先退出
@@ -79,7 +82,7 @@ public final class AccountSwitch {
 
     /// 要切换到的账号；nil = 添加账号（登录上哪个号就加哪个）
     public let target: String?
-    public private(set) var step: Step = .checking
+    public private(set) var step: Step = .ready
     /// 打开 Chrome 失败时的提示（这时可以用"复制链接"）
     public private(set) var openError: String?
 
@@ -181,11 +184,13 @@ public final class AccountSwitch {
         }
     }
 
-    /// 取消（关掉切换窗口时调用）：原来的登录不变。
+    /// 取消（关掉窗口、或者在添加窗口里换到"手动添加"时调用）：原来的登录不变。
+    /// 回到"还没开始"，再点"开始登录"会拿一个新链接。
     public func cancel() async {
         closed = true
         let session = self.session
         finish(nil)
+        if case .succeeded = step {} else { step = .ready }
         await session?.cancel()
     }
 

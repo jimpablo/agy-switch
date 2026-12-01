@@ -130,6 +130,27 @@ private struct NoFetcher: QuotaFetching {
     #expect(await world.loginsStarted == 2)
 }
 
+/// agy 一启动就会自己打开浏览器：所以不自动开始，等用户点"开始登录"。取消后回到这一步。
+@MainActor
+@Test func waitsForUserToStart() async throws {
+    let (dashboard, data) = makeDashboard()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let world = FakeWorld()
+    let session = FakeSession(.success("carol@example.com"))
+    let flow = makeSwitch(to: nil, session: session, world: world, dashboard: dashboard)
+
+    #expect(flow.step == .ready)
+    #expect(await world.loginsStarted == 0)
+    #expect(!dashboard.isSwitching)
+
+    await flow.start()
+    #expect(flow.step == .waitingForCode(loginURL))
+    await flow.cancel()
+    #expect(flow.step == .ready)
+    #expect(await session.cancelled)
+    #expect(!dashboard.isSwitching)
+}
+
 /// Antigravity.app 或 agy 在运行：先请用户关掉，不启动登录。关掉后重新检测就能继续。
 @MainActor
 @Test func runningAppsBlockTheSwitch() async throws {

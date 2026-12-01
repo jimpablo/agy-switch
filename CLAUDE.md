@@ -104,9 +104,10 @@ open -g -na "Google Chrome" --args --profile-email=<email> \
 
 Adding an account means its first login; there is no separate add flow. The app plays the role of a terminal:
 
-1. Spawn `agy acp --login` and keep it alive, because the URL's PKCE challenge is bound to that process.
-2. Show the URL printed on stdout.
-3. Write the user-pasted auth code to stdin.
+1. Wait until the user clicks "开始登录": since agy 1.5.21, `acp --login` opens the URL in the default browser itself (via `open`). That is official behavior; don't suppress it.
+2. Spawn `agy acp --login` and keep it alive, because the URL's PKCE challenge is bound to that process.
+3. Show the URL printed on stdout, with "复制链接" (and, when switching, "open in the target profile") in case agy opened the wrong profile.
+4. Write the user-pasted auth code to stdin.
 
 Results:
 

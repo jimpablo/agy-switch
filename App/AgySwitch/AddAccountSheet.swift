@@ -56,12 +56,9 @@ struct AddAccountSheet: View {
         }
         .padding(20)
         .frame(width: 500)
-        // 选到"登录添加"才启动 agy 登录；切到"手动输入"就关掉它（切回来会重新拿一个新链接）
+        // 登录要等用户点"开始登录"（agy 会自己打开浏览器）；切到"手动添加"就关掉已经开始的登录
         .task(id: method) {
-            switch method {
-            case .login: await flow.start()
-            case .manual: await flow.cancel()
-            }
+            if method == .manual { await flow.cancel() }
         }
         // 不管怎么关掉的，都交还"切换中"的锁、结束 agy 进程（已经结束的话什么也不做）
         .onDisappear { Task { await flow.cancel() } }
