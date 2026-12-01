@@ -1,0 +1,247 @@
+# AgySwitch 设计文档
+
+> 状态：v1 设计中 · 最后更新：2026-11-30
+> 平台：仅 macOS（Swift + SwiftUI），暂不考虑开源与跨平台。
+
+## 1. 目标
+
+v1 只做两件事：
+
+1. **统一查看**多个 Google AI Ultra 账号的 Antigravity 额度：Gemini、Claude/GPT 两组，各自的周额度和 5 小时额度，并标注"查询于 X 前"。
+2. **切换**本地 agy（CLI 与 Antigravity.app 共用登录态）的登录账号，走官方登出/登录流程。
+
+明确**不做**：自动刷新、低额度提醒、额度用完自动切换。
+
+## 2. 合规与安全规则（硬性，不可配置）
+
+- 不读、不复制、不写入任何 OAuth token、Keychain 条目、agy 的凭据文件。
+- 不直接调用任何 Google 接口；网页上的数据只通过"打开官方页面并读取显示内容"获得。
+- 不读取 Chrome 的任何文件（包括 `Local State`、Cookie），不开启 Chrome 远程调试；用哪个 profile 由 Chrome 根据 `--profile-email` 自己决定。
+- 读取页面时只看网页内容区，不读菜单、书签、历史记录、profile 名称。
+- 页面上任何按钮都不点（包括页面自带的刷新按钮），只做：打开 → 读取 → 关闭自己打开的标签页。
+- 切换账号只能由用户在界面上手动发起，每次都需要用户在浏览器里亲手授权；不向 agent 提供切换接口。
+- 同一时间只有一个 agy 账号处于登录状态，不并行运行多个账号。
+- 代码仓库和测试数据只使用虚构邮箱（`@example.com`），不提交任何真实账号信息。
+
+## 3. 额度数据来源
+
+| 来源 | 能查哪个号 | 方式 |
+|---|---|---|
+| 官方网页 | 任意已登记账号 | 在该账号的 Chrome profile 打开 `https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Models`，读取页面文字 |
+| 本地 agy | 仅当前登录的号 | `agy -p "/usage" --output-format json`（不消耗额度、不产生对话） |
+
+网页额度页显示的是**浏览器 profile 登录的账号**，与本地 agy 当前登录哪个号无关。
+
+## 4. 网页额度查询流程（WebQuotaProbe）
+
+每个账号都走同一套固定流程，不经过任何 AI 模型：
+
+1. 取得全局锁（同一时间只查一个号）。
+2. 检查冷却时间：最近查过则直接返回缓存（带查询时间），除非显式要求强制刷新；强制刷新仍有最小间隔。
+3. 记录 Chrome 当前的窗口和标签页，然后执行
+   `open -g -na "Google Chrome" --args --profile-email=<邮箱> <额度页 URL>`。
+   - Chrome 按邮箱找到对应的 profile：已有窗口就在其中新开一个标签页，没有窗口就新开一个窗口。
+   - 邮箱不属于任何 profile 时，Chrome 会忽略这个参数，在最近使用的 profile 里打开；第 6 步的邮箱核对会发现这种情况，此时标记"找不到该邮箱对应的 Chrome profile"。
+4. 定位新开的标签页，轮询网页内容区，直到出现 "Models & Usage"（超时约 20 秒）。
+   出现登录页、条款同意、验证码、身份验证等 → **立即中止**，标记"需要手动处理"，不做任何操作。
+5. 读取网页内容区：账号邮箱、套餐、每个分组的周额度 / 5 小时额度（百分比 + 说明文字）。
+6. 核对页面邮箱与登记邮箱一致，不一致则丢弃结果。
+7. 按下**该标签页自己的**关闭按钮（不使用 Cmd+W，避免误关）。
+8. 保存快照，释放锁；"查询全部"时间隔几秒再查下一个号。
+
+冷却时间默认值待定（建议 10–30 分钟）。
+
+## 5. 架构
+
+```
+AgyCore（Swift Package，纯逻辑 + 对外部程序的调用）
+  ├ Models          账号、额度、快照等数据结构
+  ├ AccountStore    账号表：邮箱 + 等级
+  ├ QuotaPageParser 把页面文字解析成 QuotaSnapshot（纯逻辑，可单元测试）
+  ├ PageReader      读取页面的接口（protocol）
+  │   └ CuaDriverPageReader  v1 实现：调用 `cua-driver call ...`
+  ├ WebQuotaProbe   第 4 节的固定流程
+  ├ AgyUsageProbe   本地 agy -p "/usage"
+  └ SnapshotStore   快照存储
+
+agyq（命令行）  给终端和 agent 用，只读
+AgySwitch.app   菜单栏界面（第 4 步再建）
+```
+
+- 页面读取在 v1 交给 cua-driver 执行（依赖 CuaDriver.app 在后台运行，系统权限挂在它身上，本工具无需申请权限）。
+- 通过 `PageReader` 接口隔离，以后可替换为自己用 `AXUIElement` 实现的读取。
+- 数据存放于 `~/Library/Application Support/AgySwitch/`（`accounts.json`、`snapshots.json`）。
+
+## 6. 数据格式示例
+
+### 6.1 额度快照（`snapshots.json` 中的一条）
+
+页面上有两个分组，每组各有周额度和 5 小时额度：
+
+| 分组（页面原文） | 包含的模型 |
+|---|---|
+| `Gemini Models` | Gemini 系列与 Orchestrator |
+| `Claude and GPT models` | Claude Opus 5.5、Claude Sonnet 5.5、GPT-OSS 120B |
+
+下面的示例覆盖实测见过的三种情况：
+
+1. **用了一部分**：有百分比，也有说明文字。
+2. **满额、还没用过**：有百分比，没有说明文字。
+3. **周额度用完**：周额度为 0%；5 小时那一行没有百分比，说明文字是 "the 5-hour limit does not currently apply"。
+
+```json
+{
+  "email": "alice@example.com",
+  "fetchedAt": "2026-11-30T00:58:00Z",
+  "source": "web",
+  "plan": "Google AI Ultra",
+  "groups": [
+    {
+      "name": "Gemini Models",
+      "windows": [
+        { "kind": "weekly", "remainingPercent": 56,
+          "detail": "You have used some of your weekly limit, it will fully refresh in 2 days, 14 hours.",
+          "approximateResetAt": "2026-12-02T14:58:00Z" },
+        { "kind": "fiveHour", "remainingPercent": 100 }
+      ]
+    },
+    {
+      "name": "Claude and GPT models",
+      "windows": [
+        { "kind": "weekly", "remainingPercent": 0,
+          "detail": "You have hit your weekly limit, it refreshes in 2 days, 8 hours.",
+          "approximateResetAt": "2026-12-02T08:58:00Z" },
+        { "kind": "fiveHour",
+          "detail": "You have hit your weekly limit, the 5-hour limit does not currently apply. Your weekly limit will fully refresh in 2 days, 8 hours." }
+      ]
+    }
+  ]
+}
+```
+
+约定：
+
+- 字段值为空（`nil`）时，JSON 里直接省略这个键。上例中满额那一行没有 `detail`，周额度用完时 5 小时那一行没有 `remainingPercent`。
+- `approximateResetAt` = 查询时间 + 说明文字里的相对时间，只精确到小时或分钟。5 小时额度"暂不适用"时不推算恢复时间：那句话说的是周额度什么时候恢复，不是 5 小时额度。
+- 周额度用完时，页面原文后面还有一句关于 AI credits 的说明，示例里省略了；实际存储时 `detail` 保留页面全文。
+
+### 6.2 账号表（`accounts.json`）
+
+```json
+[
+  { "email": "alice@example.com", "tier": "ultra5x" },
+  { "email": "bob@example.com",   "tier": "ultra20x" }
+]
+```
+
+账号表只存邮箱和等级，不存 Chrome profile 目录：打开页面时用 `--profile-email`，由 Chrome 自己找到对应的 profile。
+
+会员等级（5x / 20x）由用户手动选择，存在账号表里，不放在快照中：快照只记录页面上显示的内容。
+
+## 7. 给 agent 的接口（只读）
+
+```
+agyq accounts --json
+agyq quota --account <邮箱|别名> [--fresh] --json
+agyq quota --all --json
+```
+
+- 结果都带 `fetchedAt` 与 `ageSeconds`。
+- 通过一份 `SKILL.md` 软链接到 Claude Code / Codex / Grok Build / ZCode 的 skills 目录。
+- 不提供切换账号的命令。
+
+## 8. 添加账号与切换账号
+
+**两者共用同一套登录流程**：添加账号 = 第一次登录这个号，切换账号 = 登录一个已经登记过的号。App 只有这一个入口，账号表只记录「邮箱 + 等级」。
+
+### 8.1 登录流程 · 手动模式（v1）
+
+1. 检测 Antigravity.app（bundle id `com.google.antigravity`）与 `agy` 进程是否在运行；在运行就提醒用户自行关闭，提供"重新检测 / 取消"。
+   （实测：CLI 与 App 共用一份登录，CLI 登录后 App 设置页显示同一邮箱，所以登录会同时影响两者。）
+2. 后台启动 `agy acp --login`，并保持这个进程不退出：链接里的 `code_challenge` 只对生成它的那个进程有效。
+   **不需要先登出**：成功登录会直接覆盖旧登录；取消或失败时旧登录原样保留（实测）。
+3. 从输出中取出官方登录链接，界面显示 [复制链接]。
+   切换到已登记的账号时，界面还显示目标邮箱和 [在该账号的 Chrome 中打开]（即 `open -na "Google Chrome" --args --profile-email=<邮箱> <链接>`）。
+4. 用户把链接粘贴到对应 profile 的标签页（或点上面的按钮），选账号、点"允许"，跳到 `https://antigravity.google/oauth-callback`，点"复制授权码"。
+5. 用户把授权码粘贴到 App 的输入框，App 写入 agy 的标准输入。授权码只在内存中转交一次，不保存、不写日志。
+6. 根据退出码和输出判断结果：
+
+   | 结果 | 退出码 | 输出 |
+   |---|---|---|
+   | 成功 | 0 | `Logged in as <邮箱>.` |
+   | 取消（没有输入授权码） | 1 | `login cancelled: no authorization code was entered` |
+   | 授权码错误或过期 | 1 | `couldn't log in: token exchange failed: …` |
+
+   失败时提示原因，旧账号保持登录，可以直接重试。
+7. 成功时，邮箱以 `Logged in as` 为准，不需要用户输入：
+   - **新邮箱**（添加账号）：询问 Ultra 5x / 20x，记入账号表。
+   - **已登记的邮箱**：直接记为当前账号。如果这次是从某个账号点的"切换"，而登录上的邮箱不同，就明确提示"登录的不是目标账号"。
+
+说明：
+
+- 不需要选 Chrome profile。以后查额度、切换时，用 `--profile-email=<邮箱>` 打开页面，由 Chrome 自己找到对应的 profile。
+- 添加一个号就是登录一次这个号。所以第一次登记 N 个号要走 N 次登录，最后登录的那个号会保持登录状态。可以按需逐个添加，不必一次加完。
+
+- v1 的切换流程不包含登出。以后如果需要"登出"按钮，用 ACP 协议的 `logout` 方法：启动 `agy acp`，先发 `initialize`，再发 `{"method":"logout","params":{}}`，返回 `{}` 即成功。这比操控交互界面输入 `/logout` 更稳定（两者都已实测，都会立即清除凭据）。
+
+### 8.2 登录流程 · 自动模式（以后做，设置里的开关）
+
+- 自动在目标 profile 打开登录链接（与查额度同一机制，已实测可用；只适用于已登记的账号）。
+- 免去粘贴授权码，有两个候选：
+  - (a) 使用 agy 的本机回调登录：浏览器授权后直接回调到本机，App 完全不接触授权码，优先考虑。待确认哪个入口使用本机回调（`agy -p` 未登录时会显示 "Waiting for authentication"，可能就是）。
+  - (b) 从回调页读取授权码，再转交给 agy。
+- 无论哪种模式，Google 授权页上的"允许"都由用户亲手点击。
+
+### 8.3 查询当前登录的账号
+
+- 登录成功时的输出：`Logged in as <邮箱>.`
+- 随时查询：用 `--settings`（仅本次会话生效、不保存）临时指定 statusLine 命令，agy 启动时会把含 `email` 字段的 JSON 传给它。实测可用。
+
+## 9. 开发路线
+
+1. 项目骨架、数据模型、设计文档 ← 当前
+2. 页面文字解析器 + 单元测试（用实测内容脱敏后的样例）
+3. 用 `cua-driver call` 实现 WebQuotaProbe
+4. 菜单栏 App（Xcode 工程）
+5. `agyq` 命令行 + SKILL.md
+6. 切换流程
+7. （可选）用 Swift 自己实现页面读取，替换 cua-driver
+
+## 10. 实测记录（2026-11-30，cua-driver 0.69.0）
+
+- 两个账号各测一次，均成功读到邮箱、套餐、两组的周 / 5 小时额度，并只关闭了自己打开的标签页；每个号约 10–15 秒。
+- 页面上的恢复时间是相对文字（如 "fully refresh in 2 days, 14 hours"），需结合查询时间推算。
+- 周额度用完时，5 小时额度那一行没有百分比，只有说明文字。
+- cua-driver 的 `query` 只按文字过滤，会混入 Chrome 菜单内容；正式实现必须按层级只保留网页内容区（AXWebArea）的子元素。
+- cua-driver 的 `browser_*` 工具通过 Chrome 远程调试接入，**不使用**。
+
+### `--profile-email` 实测（2026-11-30，Chrome 158）
+
+- `open -g -na "Google Chrome" --args --profile-email=<邮箱> <额度页 URL>`：在该邮箱的 profile 已有窗口里新开了一个标签页，页面显示的邮箱与指定的一致。
+- 用这个参数打开 `chrome://` 内部页面不可靠：只弹出了一个空白新标签页的窗口，不用它做判断。
+- cua-driver 0.69.0 的 `tree_format: "elements"` 不返回 `parent_index`，而是给出 `depth`（深度优先顺序）：AXWebArea 之后、`depth` 回到它的层级之前的元素，都属于网页内容区。
+- 关闭自己的标签页：在标签栏里找到该标签（AXRadioButton），点它下一层的 "Close" 按钮。
+
+### 登录 / 登出实测（2026-11-30，agy 1.5.20，Antigravity.app 2.36.0）
+
+- 交互式 `/logout`：立即清除凭据，无二次确认。
+- 未登录时 `agy -p`：打印登录链接，等待 60 秒（浏览器回调或粘贴授权码），超时退出。
+- `agy acp --login`：打印官方链接（`prompt=consent`，回调地址 `https://antigravity.google/oauth-callback`），然后从标准输入读授权码；收到 EOF 时输出 "login cancelled"。
+- 在目标 profile 打开链接 → 用户点"允许" → 回调页有"复制授权码"按钮 → 粘贴回终端 → 输出 `Logged in as <邮箱>.`，凭据写入。
+- 登录后打开 Antigravity.app，设置页显示同一邮箱：CLI 与 App 共用登录。
+- 坑：对外展示链接时把参数替换成 "…" 做了脱敏，这个假链接被点开后 Google 返回 400。App 只能展示当前这一轮的真实链接。
+
+### 覆盖登录与登出实测（2026-11-30）
+
+已登录 A 号时运行 `agy acp --login`：
+
+| 测试 | 结果 | 退出码 | 之后的登录状态 |
+|---|---|---|---|
+| 不输入授权码（EOF） | `login cancelled: …` | 1 | 仍是 A 号 |
+| 输入错误的授权码 | `couldn't log in: token exchange failed: oauth2: "invalid_grant" "Malformed auth code."` | 1 | 仍是 A 号 |
+| 在 B 号的 Chrome 中授权并粘贴正确授权码 | `Logged in as <B 号>.` | 0 | B 号；Antigravity.app 设置页也显示 B 号 |
+
+- 登录链接用 `--profile-email=<B 号>` 打开，页面上显示的正是 B 号。
+- 终端回显的授权码不会出现在 agy 的标准输出里（用 `tee` 记录输出检查过）。
+- ACP `logout`：`initialize` 之后发送 `{"method":"logout","params":{}}`，返回 `{"result":{}}`，凭据立即清除，变为未登录。
+- Antigravity.app 的网页控件只响应前台点击：cua-driver 后台点击 Settings 无效，需要 `delivery_mode: "foreground"`。
