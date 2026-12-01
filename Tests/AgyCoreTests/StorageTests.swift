@@ -140,3 +140,16 @@ private func temporaryDirectory() -> URL {
         try JSONFile<AccountList>(url: url).load()
     }
 }
+
+/// 拖动调整顺序：参数和 SwiftUI 的 onMove 一样（destination 是移动前的位置）。
+@Test(arguments: [
+    ([0], 3, ["b", "c", "a", "d"]),        // 第一行拖到第三行后面
+    ([3], 0, ["d", "a", "b", "c"]),        // 最后一行拖到最前面
+    ([1, 3], 0, ["b", "d", "a", "c"]),     // 一次拖两行（比如把两个 20x 拖到最前面）
+    ([2], 2, ["a", "b", "c", "d"]),        // 放回原处
+])
+func movesAccounts(source: [Int], destination: Int, expected: [String]) {
+    var list = AccountList(["a", "b", "c", "d"].map { Account(email: "\($0)@example.com") })
+    list.move(fromOffsets: IndexSet(source), toOffset: destination)
+    #expect(list.accounts.map(\.email) == expected.map { "\($0)@example.com" })
+}

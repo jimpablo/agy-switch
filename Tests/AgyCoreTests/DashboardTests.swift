@@ -477,3 +477,21 @@ private final class Clock: @unchecked Sendable {
     var now: Date
     init(_ now: Date) { self.now = now }
 }
+
+/// 调整顺序会存盘，刷新全部按新的顺序查。
+@MainActor
+@Test func reorderedAccountsAreSavedAndRefreshedInOrder() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let emails = ["a@example.com", "b@example.com", "c@example.com"]
+    let fetcher = FakeFetcher(Dictionary(uniqueKeysWithValues: emails.map { ($0, fetched($0)) }))
+    let dashboard = makeDashboard(fetcher, data: data, emails: emails)
+
+    dashboard.moveAccounts(fromOffsets: IndexSet([2]), toOffset: 0)   // c 拖到最前面
+    await dashboard.refreshAll()
+
+    #expect(await fetcher.calls == ["c@example.com", "a@example.com", "b@example.com"])
+    let reloaded = Dashboard(data: data, fetcher: fetcher)
+    try reloaded.load()
+    #expect(reloaded.accounts.accounts.map(\.email) == ["c@example.com", "a@example.com", "b@example.com"])
+}

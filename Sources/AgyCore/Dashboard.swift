@@ -8,7 +8,7 @@ import Observation
 // - 同一时间只查一个号；
 // - 当前登录的号用本地 agy 查（DESIGN §3），其他号用网页查；
 // - 同一个号重复点：网页 1 分钟内、本地 agy 10 秒内，直接用上次的结果；
-// - 刷新全部：按添加顺序逐个查，两次查询之间随机等 3–5 秒，绝不并行（用户决定：尽可能安全）；
+// - 刷新全部：按看板上的顺序（用户可以拖动调整）逐个查，两次查询之间随机等 3–5 秒，绝不并行（用户决定：尽可能安全）；
 // - 刷新和切换账号互斥：查额度的流程按"新出现的标签页"认自己的标签页，
 //   切换时用户正在 Chrome 里登录，两件事同时做可能认错、甚至关掉登录用的标签页。
 
@@ -175,7 +175,7 @@ public final class Dashboard {
         return await refreshOne(email)
     }
 
-    /// 刷新全部：按添加顺序逐个查。
+    /// 刷新全部：按看板上的顺序逐个查。
     public func refreshAll() async {
         guard !isRefreshing, !isSwitching else { return }
         isRefreshing = true
@@ -312,6 +312,13 @@ public final class Dashboard {
         if accounts.add(email: email) {
             save()
         }
+    }
+
+    /// 调整账号的顺序（看板上拖动）。刷新全部也按这个顺序查。
+    /// 刷新全部进行中也可以拖：它开始时已经记下了要查的号和顺序，不受影响。
+    public func moveAccounts(fromOffsets source: IndexSet, toOffset destination: Int) {
+        accounts.move(fromOffsets: source, toOffset: destination)
+        save()
     }
 
     public func removeAccount(email: String) {

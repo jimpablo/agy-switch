@@ -32,6 +32,18 @@ public struct AccountList: Equatable, Sendable {
         accounts.removeAll { $0.email == Self.normalize(email) }
     }
 
+    /// 调整顺序（看板上拖动）。参数和 SwiftUI 的 onMove 一样：
+    /// source 是要移动的行，destination 是"移动之前"的表里，插到第几行前面。
+    public mutating func move(fromOffsets source: IndexSet, toOffset destination: Int) {
+        let moving = source.map { accounts[$0] }
+        // 先拿掉要移动的行；destination 前面被拿掉了几行，插入位置就往前挪几行
+        for index in source.reversed() {
+            accounts.remove(at: index)
+        }
+        let insertAt = destination - source.count(in: 0..<destination)
+        accounts.insert(contentsOf: moving, at: insertAt)
+    }
+
     /// 用户手动设置等级（nil = 清除，回到"等级未知"）。
     public mutating func setTier(_ tier: Tier?, for email: String) {
         guard let index = accounts.firstIndex(where: { $0.email == Self.normalize(email) }) else { return }
