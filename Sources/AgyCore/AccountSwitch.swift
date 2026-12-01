@@ -136,6 +136,12 @@ public final class AccountSwitch {
         closedAgyTab = false
         step = .checking
 
+        // 先看本工具是不是在忙：用 agy 查当前号额度时，pgrep 也会找到这个 agy，
+        // 先查"在运行的程序"会误报成"请先退出 agy 命令行"
+        guard !dashboard.isRefreshing, !dashboard.isSwitching else {
+            step = .busy
+            return
+        }
         let running = await environment.runningApps()
         guard !closed else { return }
         guard running.isEmpty else {

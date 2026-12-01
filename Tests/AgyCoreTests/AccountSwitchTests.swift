@@ -215,6 +215,23 @@ private struct NoFetcher: QuotaFetching {
     #expect(await world.loginsStarted == 0)
 }
 
+/// 本工具正在刷新（比如用 agy 查当前号）时，pgrep 也会找到这个 agy：应该提示"等刷新结束"，
+/// 不能误报成"请先退出 agy 命令行"。
+@MainActor
+@Test func ownRefreshIsNotReportedAsRunningAgy() async throws {
+    let (dashboard, data) = makeDashboard()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let world = FakeWorld()
+    await world.setRunning(["agy 命令行"])
+    let flow = makeSwitch(to: nil, session: FakeSession(.success("carol@example.com")),
+                          world: world, dashboard: dashboard)
+    #expect(dashboard.beginSwitch())   // 代表"本工具正在忙"
+
+    await flow.start()
+
+    #expect(flow.step == .busy)
+}
+
 /// 取消：交给登录进程取消，交还"切换中"的锁。
 @MainActor
 @Test func cancelEndsTheLogin() async throws {
