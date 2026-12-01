@@ -49,22 +49,10 @@ struct AccountRow: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .textSelection(.enabled)
-            HStack(spacing: 6) {
-                Text(tierText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if isCurrent {
-                    Text("当前")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .background(Color.accentColor, in: Capsule())
-                        .help(dashboard.current.map {
-                            "agy 和 Antigravity 现在登录的是这个号（\($0.since.formatted(date: .abbreviated, time: .shortened)) 确认）"
-                        } ?? "")
-                }
-            }
+            // 当前登录的号不再单独标"当前"：右边的按钮已经显示"已登录"（用户决定，2026-12-01）
+            Text(tierText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -134,7 +122,11 @@ struct AccountRow: View {
             .controlSize(.small)
             .frame(width: 64)
             .disabled(isCurrent || dashboard.isRefreshing || dashboard.isSwitching)
-            .help(isCurrent ? "agy 现在登录的就是这个号" : "让 agy 和 Antigravity 改为登录这个号")
+            .help(isCurrent
+                  ? dashboard.current.map {
+                      "agy 和 Antigravity 现在登录的是这个号（\($0.since.formatted(date: .abbreviated, time: .shortened)) 确认）"
+                  } ?? "agy 现在登录的就是这个号"
+                  : "让 agy 和 Antigravity 改为登录这个号")
     }
 
     @ViewBuilder
