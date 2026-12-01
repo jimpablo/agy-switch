@@ -2,23 +2,8 @@ import Foundation
 import Testing
 @testable import AgyCore
 
-// CuaDriverClient 的测试：用假的命令运行器，检查"发出去的命令"和"对返回结果的处理"，不真的调用 cua-driver。
-
-/// 假的命令运行器：记下收到的每条命令，按顺序返回事先准备好的结果。
-/// 用 actor：测试和被测代码可能在不同的并发上下文里访问它，actor 保证同一时间只有一处在改 calls。
-private actor FakeRunner: CommandRunner {
-    private(set) var calls: [[String]] = []
-    private var results: [CommandResult]
-
-    init(_ results: [CommandResult]) {
-        self.results = results
-    }
-
-    func run(_ executable: String, _ arguments: [String]) async throws -> CommandResult {
-        calls.append([executable] + arguments)
-        return results.removeFirst()
-    }
-}
+// CuaDriverClient 的测试：用假的命令运行器（FakeRunner，见 TestSupport.swift），
+// 检查"发出去的命令"和"对返回结果的处理"，不真的调用 cua-driver。
 
 private func ok(_ json: String) -> CommandResult {
     CommandResult(exitCode: 0, stdout: Data(json.utf8), stderr: "")
@@ -43,9 +28,9 @@ private let window = ChromeWindow(pid: 1001, windowID: 2002)
 
 /// 读取窗口：elements 格式、不要截图、带上 session；返回结果交给 ChromeWindowState。
 @Test func readsWindowStateWithSession() async throws {
-    let url = try #require(Bundle.module.url(forResource: "chrome-window-elements", withExtension: "json",
-                                             subdirectory: "Fixtures"))
-    let runner = FakeRunner([CommandResult(exitCode: 0, stdout: try Data(contentsOf: url), stderr: "")])
+    let runner = FakeRunner([
+        CommandResult(exitCode: 0, stdout: try Data(contentsOf: fixtureURL("chrome-window-elements")), stderr: ""),
+    ])
     let client = CuaDriverClient(executable: "/x/cua-driver", runner: runner)
 
     let state = try await client.windowState(of: window)

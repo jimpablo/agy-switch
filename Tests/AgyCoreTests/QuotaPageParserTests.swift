@@ -14,16 +14,10 @@ private func at(days: Int = 0, hours: Int = 0, minutes: Int = 0) -> ResetTime {
     return ResetTime(date: fetchedAt.addingTimeInterval(TimeInterval(seconds)), precision: .approximate)
 }
 
-/// 读取 Fixtures 里的样例文件。
-private func loadFixture(_ name: String) throws -> [PageElement] {
-    let url = try #require(Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Fixtures"))
-    return try JSONDecoder().decode([PageElement].self, from: Data(contentsOf: url))
-}
-
 // MARK: - 正常页面
 
 @Test func parsesAccountInUse() throws {
-    let page = try QuotaPageParser.parse(loadFixture("quota-page-in-use"), fetchedAt: fetchedAt)
+    let page = try QuotaPageParser.parse(loadPageElements("quota-page-in-use"), fetchedAt: fetchedAt)
 
     #expect(page.accountEmail == "alice@example.com")
     #expect(page.plan == "Google AI Ultra")
@@ -48,7 +42,7 @@ private func loadFixture(_ name: String) throws -> [PageElement] {
 }
 
 @Test func parsesBothGroupsExhausted() throws {
-    let page = try QuotaPageParser.parse(loadFixture("quota-page-both-exhausted"), fetchedAt: fetchedAt)
+    let page = try QuotaPageParser.parse(loadPageElements("quota-page-both-exhausted"), fetchedAt: fetchedAt)
 
     #expect(page.accountEmail == "bob@example.com")
     #expect(page.detectedTier == .ultra5x)
@@ -72,7 +66,7 @@ private func loadFixture(_ name: String) throws -> [PageElement] {
 
 /// 页面显示 0%，但说明文字是 "used some"：只是四舍五入，并没有用完。
 @Test func roundedZeroPercentIsNotExhausted() throws {
-    let page = try QuotaPageParser.parse(loadFixture("quota-page-20x-rounding"), fetchedAt: fetchedAt)
+    let page = try QuotaPageParser.parse(loadPageElements("quota-page-20x-rounding"), fetchedAt: fetchedAt)
 
     #expect(page.accountEmail == "carol@example.com")
     #expect(page.detectedTier == .ultra20x)
@@ -85,7 +79,7 @@ private func loadFixture(_ name: String) throws -> [PageElement] {
 
 /// 套餐说明文字认不出时，等级为空（交给用户选择），但不影响额度解析。
 @Test func unknownPlanTextGivesNoTier() throws {
-    var elements = try loadFixture("quota-page-in-use")
+    var elements = try loadPageElements("quota-page-in-use")
     elements = elements.map {
         $0.text.hasPrefix("You can upgrade") ? PageElement(role: $0.role, text: "Some new plan description.") : $0
     }
@@ -98,7 +92,7 @@ private func loadFixture(_ name: String) throws -> [PageElement] {
 // MARK: - 异常页面：宁可明确报错，也不能猜
 
 @Test func settingsPanelNotOpenIsReported() throws {
-    let elements = try loadFixture("quota-page-settings-not-open")
+    let elements = try loadPageElements("quota-page-settings-not-open")
     #expect(throws: QuotaPageError.settingsPanelNotOpen) {
         try QuotaPageParser.parse(elements, fetchedAt: fetchedAt)
     }

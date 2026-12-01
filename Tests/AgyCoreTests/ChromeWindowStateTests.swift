@@ -7,9 +7,8 @@ import Testing
 // 样例 chrome-window-elements.json 是手写的，但键名和结构照实测格式（DESIGN §10 "读取方式定稿"）。
 
 private func loadWindow() throws -> ChromeWindowState {
-    let url = try #require(Bundle.module.url(forResource: "chrome-window-elements", withExtension: "json",
-                                             subdirectory: "Fixtures"))
-    let response = try JSONDecoder().decode(WindowStateResponse.self, from: Data(contentsOf: url))
+    let response = try JSONDecoder().decode(WindowStateResponse.self,
+                                            from: Data(contentsOf: fixtureURL("chrome-window-elements")))
     return try ChromeWindowState(elements: response.elements)
 }
 
