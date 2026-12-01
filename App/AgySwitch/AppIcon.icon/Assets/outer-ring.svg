@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- 外环：Gemini 额度，末端的箭头表示切换账号 -->
+  <defs>
+    <linearGradient id="blue" x1="180" y1="160" x2="844" y2="864" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#64D2FF"/><stop offset="1" stop-color="#2F7BF6"/></linearGradient>
+  </defs>
+  <path fill="url(#blue)" stroke="url(#blue)" stroke-width="14" stroke-linejoin="round" d="M 512.00 179.00 A 333.00 333.00 0 1 1 223.61 345.50 L 188.97 325.50 L 307.40 292.59 L 315.41 398.50 L 280.77 378.50 A 267.00 267.00 0 1 0 512.00 245.00 A 33.00 33.00 0 0 1 512.00 179.00 Z"/>
+</svg>

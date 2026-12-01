@@ -1,0 +1,54 @@
+{
+  "fill": {
+    "automatic-gradient": "extended-srgb:0.08235,0.10196,0.20000,1.00000"
+  },
+  "groups": [
+    {
+      "name": "Rings",
+      "layers": [
+        {
+          "name": "Outer ring",
+          "image-name": "outer-ring.svg",
+          "glass": true
+        },
+        {
+          "name": "Inner ring",
+          "image-name": "inner-ring.svg",
+          "glass": true
+        }
+      ],
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "name": "Tracks",
+      "layers": [
+        {
+          "name": "Tracks",
+          "image-name": "tracks.svg",
+          "glass": false,
+          "opacity": 0.13
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}

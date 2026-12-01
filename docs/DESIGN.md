@@ -342,9 +342,19 @@ App/AgySwitch/              窗口 App（SwiftUI）
 - 通过 GitHub Releases 提供 DMG 安装包，由 `scripts/package.sh` 生成：Release 配置，同时支持 Intel 和 Apple Silicon，用 `diskutil image create from` 打包（`hdiutil create` 已被标为过时）。
 - 未加入 Apple Developer Program，App 只有 ad-hoc 签名，没有经过公证。用户第一次打开时，需要在"系统设置 → 隐私与安全性"中选择"仍要打开"。
 - 版本号取自工程的 `MARKETING_VERSION`。Bundle ID 为 `io.github.jimpablo.AgySwitch`。最低系统版本为 macOS 26（可以编译，但只在 macOS 27.2 上实际运行过）。
-- App 图标由 `scripts/render-icon.swift` 绘制，`scripts/make-app-icon.sh` 生成各个尺寸。
+- App 图标的源文件是 `App/AgySwitch/AppIcon.icon`（Icon Composer 格式），见 9.2。
 
-### 9.2 已完成
+### 9.2 App 图标
+
+- 图案：两个同心的额度环。外环（蓝）代表 Gemini 额度，末端的箭头表示切换账号；内环（橙）代表 Claude/GPT 额度；底下的浅色轨道表示额度总量。
+- 格式：Icon Composer 的 `.icon`，图层都是矢量 SVG（`Assets/outer-ring.svg`、`inner-ring.svg`、`tracks.svg`）。底色、玻璃质感和阴影写在 `icon.json` 里。可以用 Xcode 自带的 Icon Composer 打开编辑。
+- 编译时由 Xcode 生成各种尺寸，以及浅色、深色、着色、透明等外观；圆角形状由系统裁切。
+- `icon.json` 中彩色阴影的写法是 `"kind": "layer-color"`。写成其他值时 actool 会报错 "Icon export exited with status 255"。
+- 不使用 SF Symbols：Apple 的许可不允许把它们用在 App 图标里。
+- 换图标后，Xcode 运行的 App 仍可能显示默认的网格图标（2026-12-01 实测）。这是因为增量编译只替换包内的文件，不更新 `.app` 目录本身的修改时间，系统的图标缓存因此一直沿用旧结果，包里的图标其实是对的。对这个 `.app` 执行 `touch`，再用 `lsregister -f` 重新注册即可。下载安装的用户不受影响。
+- README 中的 `docs/images/icon.png` 是系统渲染的效果图，用 `swift scripts/export-icon.swift <编译好的 AgySwitch.app> docs/images/icon.png` 导出。
+
+### 9.3 已完成
 
 1. 数据模型与额度页解析。
 2. 通过 cua-driver 的网页查询。
@@ -352,7 +362,7 @@ App/AgySwitch/              窗口 App（SwiftUI）
 4. 本地 agy 查询、登录与切换账号。
 5. 开源发布准备（0.1.0）。
 
-### 9.3 计划
+### 9.4 计划
 
 - 登录的自动模式，免去粘贴授权码。候选方案：
   - 使用 agy 的本机回调登录，App 完全不接触授权码；

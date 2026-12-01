@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- 内环：Claude/GPT 额度 -->
+  <defs>
+    <linearGradient id="orange" x1="180" y1="160" x2="844" y2="864" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFC04D"/><stop offset="1" stop-color="#FF6A3D"/></linearGradient>
+  </defs>
+  <path fill="url(#orange)" d="M 512.00 290.00 A 222.00 222.00 0 1 1 341.94 654.70 A 40.00 40.00 0 0 1 403.22 603.28 A 142.00 142.00 0 1 0 512.00 370.00 A 40.00 40.00 0 0 1 512.00 290.00 Z"/>
+</svg>

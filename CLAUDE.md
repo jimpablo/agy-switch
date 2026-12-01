@@ -69,6 +69,7 @@ Releases are DMGs on GitHub Releases (no Homebrew yet, DESIGN §9). The app is v
   - `SwitchSheet` and `AddAccountSheet` share `LoginFlowView` and `LoginFlowButtons`.
   - The current account is stored in `current.json`. It is set by a login through this tool, and corrected from agy's statusLine `email` (DESIGN §8.3).
 - App (`App/AgySwitch/`): `DashboardView`, `AccountRow`, `SwitchSheet` (+ `LoginFlowView`), `AddAccountSheet`.
+  - The app icon is `AppIcon.icon` (Icon Composer format, vector SVG layers; DESIGN §9.2). Its colored shadow is `"kind": "layer-color"`; other values make actool fail. `scripts/export-icon.swift` exports the system-rendered PNG for the README. If a Debug build shows the generic icon, the system icon cache is stale (incremental builds don't change the `.app` folder's date): `touch` the app and `lsregister -f` it.
   - The board is a plain `VStack` in a `ScrollView`, with the header (`DashboardHeader`) outside the scroll area. This keeps trackpad scrolling smooth.
     - Do not use a `List`: it re-renders rows while scrolling.
     - Do not use a `LazyVStack` with a pinned header: it scrolled even worse in testing.
