@@ -33,3 +33,31 @@ func liveWebQuotaProbe() async throws {
     #expect(result.closedOwnTab)
     #expect(result.snapshot.groups.map(\.name) == ["Gemini Models", "Claude and GPT models"])
 }
+
+// 真的启动本地 agy（交互模式，在虚拟终端里），读 statusLine。不消耗额度、不产生对话。
+//   AGY_LIVE_STATUS=1 swift test --filter liveAgyStatusProbe
+// 输出里不打印邮箱。
+
+private let liveStatus = ProcessInfo.processInfo.environment["AGY_LIVE_STATUS"] != nil
+
+@Test(.enabled(if: liveStatus, "需要设置 AGY_LIVE_STATUS=1"))
+func liveAgyStatusProbe() async throws {
+    let probe = try AgyStatusProbe.live()
+
+    var started = Date()
+    let identity = try await probe.read(includeQuota: false)
+    print("只认账号：用时 \(String(format: "%.1f", Date().timeIntervalSince(started))) 秒；邮箱已取得：\(!identity.email.isEmpty)")
+
+    started = Date()
+    let status = try await probe.read(includeQuota: true)
+    print("账号 + 额度：用时 \(String(format: "%.1f", Date().timeIntervalSince(started))) 秒；两次邮箱一致：\(status.email == identity.email)")
+    let snapshot = try #require(status.snapshot)
+    for group in snapshot.groups {
+        for window in group.windows {
+            let percent = window.remainingFraction.map { String(format: "%.2f%%", $0 * 100) } ?? "-"
+            let reset = window.reset.map { "约 \(Int($0.date.timeIntervalSince(snapshot.fetchedAt) / 60)) 分钟后恢复" } ?? ""
+            print("  \(group.name) / \(window.kind.rawValue): \(percent) \(window.status.rawValue) \(reset)")
+        }
+    }
+    #expect(snapshot.groups.map(\.name) == ["Gemini Models", "Claude and GPT models"])
+}

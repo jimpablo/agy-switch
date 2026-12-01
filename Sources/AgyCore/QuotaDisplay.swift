@@ -63,6 +63,14 @@ public enum QuotaDisplay {
         return "<1m"
     }
 
+    /// 额度是从哪里查的
+    public static func source(_ source: QuotaSnapshot.Source) -> String {
+        switch source {
+        case .web: "网页"
+        case .agyCLI: "本地 agy"
+        }
+    }
+
     /// 查询于多久以前："刚刚"、"5 分钟前"、"16 小时前"、"3 天前"。
     public static func age(of date: Date, now: Date) -> String {
         let minutes = max(0, Int(now.timeIntervalSince(date))) / 60
@@ -153,6 +161,14 @@ public enum QuotaDisplay {
             return "登录失败：\(reason)\n原来的登录保持不变，可以重试。"
         case LoginError.cancelled:
             return "这次登录已经取消。"
+        case AgyStatusError.notLoggedIn:
+            return "agy 没有登录。"
+        case AgyStatusError.timedOut:
+            return "agy 没有及时给出状态，请稍后重试。"
+        case AgyStatusError.exited:
+            return "agy 意外退出了，请稍后重试。"
+        case AgyStatusError.unrecognized:
+            return "认不出 agy 给出的额度，agy 可能更新了格式。"
         default:
             return "查询失败：\(error.localizedDescription)"
         }

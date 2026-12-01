@@ -54,21 +54,28 @@ v1 只做两件事：
 | 来源 | 能查哪个号 | 方式 |
 |---|---|---|
 | 官方网页 | 任意已登记账号 | 在该账号的 Chrome profile 打开 `https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Models`，读取页面文字 |
-| 本地 agy | 仅当前登录的号 | `agy -p "/usage" --output-format json`（不消耗额度、不产生对话） |
+| 本地 agy | 仅当前登录的号 | 以交互模式启动 agy，临时挂一个 statusLine 命令，读它收到的 JSON（不消耗额度、不产生对话） |
 
 网页额度页显示的是**浏览器 profile 登录的账号**，与本地 agy 当前登录哪个号无关。
 
 **分工（用户决定，2026-11-30）**：当前登录的号走本地 agy，其他号走网页。
 
-| | 网页 | `agy -p "/usage"` |
+| | 网页 | 本地 agy（statusLine） |
 |---|---|---|
-| 速度 | 每个号约 10–15 秒，要开关浏览器标签 | 几秒，不开浏览器 |
+| 速度 | 每个号约 10–15 秒，要开关浏览器标签 | 约 8 秒（约 4 秒拿到数据 + 约 4 秒等 agy 正常退出），不开浏览器 |
+| 邮箱 | 页面上有 | 和额度在同一份 JSON 里（`email`） |
 | 百分比 | 整数（`56%`） | 小数（`remaining_fraction: 0.8554`） |
 | 恢复时间 | 相对文字，需推算 | 精确时间点（`reset_time`） |
+| 套餐 / 等级 | 有 | 没有（`plan_tier` 实测为空） |
 
-- `/usage` 的输出里没有邮箱，结果归属于"最后一次通过本工具登录的号"（见 8.3 节的约定）。
-- `/usage` 中还没用过的额度：`remaining_fraction: 1`，`reset_time` 为 `1970-01-01T00:00:00Z`，表示"没有恢复时间"，不能当真实时间使用。
-- 运行 `/usage` 本身会启动一个 agy 进程；切换前检测"agy 是否在运行"时，要排除本工具自己启动的进程。
+**本地 agy 用 statusLine，不用 `/usage`（2026-11-30 实测后决定）**：
+
+- statusLine 是官方功能（文档：https://antigravity.google/docs/cli/statusline/）。agy 交互模式启动时，把状态 JSON 通过 stdin 交给 statusLine 命令，其中有 `email` 和 `quota`。
+- `--settings` 临时指定 statusLine，只对这一次启动生效、不保存，用户自己的 statusLine 配置不受影响。
+- 邮箱和额度在同一份数据里，额度一定记到 agy 实际登录的号上。`agy -p "/usage" --output-format json` 不给邮箱，只能假设"当前账号"没变，而且要 8–11 秒。
+- `quota` 的格式：`{"gemini-weekly": {"remaining_fraction": 0.955, "reset_time": "…", "reset_in_seconds": 601291}, …}`，四个编号 `gemini-weekly`、`gemini-5h`、`3p-weekly`、`3p-5h`，可能带 `disabled`。
+- 还没用过的额度：`remaining_fraction: 1`，`reset_time` 为 `1970-01-01T00:00:00Z`，表示"没有恢复时间"，不能当真实时间使用。
+- 查询本身会启动一个 agy 进程；刷新和切换互斥，切换前检测"agy 是否在运行"时，本工具自己的 agy 已经退出。
 
 ## 4. 网页额度查询流程（WebQuotaProbe）
 
@@ -111,7 +118,7 @@ v1 只做两件事：
 
 **刷新和切换账号互斥**：查额度的流程靠"新出现的标签页"认出自己的标签页，切换时用户正在 Chrome 里登录，两件事同时做可能认错、甚至关掉登录用的标签页。所以切换窗口开着时不能刷新，刷新进行中也不能开始切换。
 
-v1 不做自动刷新。以后可以在设置里加一个开关："当前登录的号定时自动刷新"（本地 agy，不消耗额度）。
+v1 不做自动刷新。App 启动时只确认"当前登录的是哪个号"（只看邮箱，不记额度，见 8.3 节）。以后可以在设置里加一个开关："当前登录的号定时自动刷新"（本地 agy，不消耗额度）。
 
 ## 5. 架构
 
@@ -123,7 +130,7 @@ AgyCore（Swift Package，纯逻辑 + 对外部程序的调用）
   ├ PageReader      读取页面的接口（protocol）
   │   └ CuaDriverPageReader  v1 实现：调用 `cua-driver call ...`
   ├ WebQuotaProbe   第 4 节的固定流程
-  ├ AgyUsageProbe   本地 agy -p "/usage"
+  ├ AgyStatusProbe  本地 agy 的 statusLine：当前登录的邮箱 + 额度
   └ SnapshotStore   快照存储
 
 App/AgySwitch.xcodeproj   窗口 App（看板），依赖本地包 AgyCore
@@ -190,12 +197,12 @@ App/AgySwitch.xcodeproj   窗口 App（看板），依赖本地包 AgyCore
 }
 ```
 
-来自本地 agy 的快照格式相同，只是 `source` 为 `"agyCLI"`，比例保留原始小数（如 `0.8554853200912476`），`reset.precision` 为 `"exact"`，并且没有 `plan` 和 `detectedTier`（`/usage` 不返回套餐文字）。
+来自本地 agy 的快照格式相同，只是 `source` 为 `"agyCLI"`，比例保留原始小数（如 `0.95525706`），`reset.precision` 为 `"exact"`，并且没有 `plan`、`detectedTier` 和 `detail`（statusLine 不给套餐和说明文字）。
 
 约定：
 
 - `remainingFraction` 是 0–1 的比例：网页上的 56% 存成 0.56，本地 agy 的值原样保存，显示时再换算成百分比。
-- `status` 表示这条额度现在能不能用：`available`（满额或用了一部分）、`exhausted`（已用完）、`notApplicable`（周额度用完后 5 小时额度暂不适用）。网页来源**按说明文字判断，不看百分比**：百分比是四舍五入的，实测见过显示 `0%` 但说明文字是 "used some" 的情况（并未用完）。本地 agy 来源的判断规则在做 `AgyUsageProbe` 时实测确定。
+- `status` 表示这条额度现在能不能用：`available`（满额或用了一部分）、`exhausted`（已用完）、`notApplicable`（周额度用完后 5 小时额度暂不适用）。网页来源**按说明文字判断，不看百分比**：百分比是四舍五入的，实测见过显示 `0%` 但说明文字是 "used some" 的情况（并未用完）。本地 agy 来源的比例是精确值，直接按数字判断：`disabled` 为 true → `notApplicable`；比例 ≤ 0 → `exhausted`；否则 `available`。
 - 字段值为空（`nil`）时，JSON 里直接省略这个键。上例中满额那一行没有 `detail` 和 `reset`，周额度用完时 5 小时那一行没有 `remainingFraction`。
 - 时间只精确到秒：ISO 8601 格式不保存毫秒，所以生成快照时要先把 `fetchedAt` 取整到秒，否则存盘再读回来会和原值对不上。
 - `reset.precision`：`approximate` = 查询时间 + 说明文字里的相对时间，只精确到小时或分钟；`exact` = 本地 agy 给出的 `reset_time`。5 小时额度"暂不适用"时不推算恢复时间：那句话说的是周额度什么时候恢复，不是 5 小时额度。
@@ -278,12 +285,14 @@ App/AgySwitch.xcodeproj   窗口 App（看板），依赖本地包 AgyCore
 
 ### 8.3 查询当前登录的账号
 
-**v1 的约定（用户决定，2026-11-30）**：所有切换都只在本工具里进行，不在 agy CLI 或 Antigravity.app 里自行换号。因此当前账号 = 最后一次通过本工具成功登录的账号（来自 `Logged in as`），不做额外检测。
+~~v1 的约定：当前账号 = 最后一次通过本工具成功登录的账号，不做额外检测。~~
+**改为向 agy 确认（2026-11-30）**：用户在本工具之外登录过（agy 已经登录着一个号，看板上却没有"当前"标记），只靠本工具的登录记录不够。
 
-以后如果需要检测，可以用的官方方法：
-
-- 登录成功时的输出：`Logged in as <邮箱>.`
-- 随时查询：用 `--settings`（仅本次会话生效、不保存）临时指定 statusLine 命令，agy 启动时会把含 `email` 字段的 JSON 传给它。实测可用。
+- App 启动时问一次 agy 现在登录的是谁（statusLine 的 `email`，见第 3 节）：只看邮箱、不记额度，约 5 秒。工具栏显示"正在确认当前账号…"，这期间刷新和切换都要等。
+- 用本地 agy 刷新当前号时，邮箱和额度一起拿到；邮箱和记录的不一样，就改正"当前"标记，额度记到实际登录的号上，点的那个号改用网页查。
+- 通过本工具登录成功时，仍按 `Logged in as` 记为当前账号。
+- 确认不了（agy 没登录、超时）时，保留原来的记录，在看板底部提示原因。
+- 确认出的邮箱不在账号表里时，不自动添加。
 
 ## 9. 开发路线
 
@@ -292,6 +301,7 @@ App/AgySwitch.xcodeproj   窗口 App（看板），依赖本地包 AgyCore
 3. 用 `cua-driver call` 实现 WebQuotaProbe ✅（全局锁、冷却时间放到第 4 步，由 App 负责）
 4. 窗口 App（Xcode 工程）：账号看板 ✅（2026-11-30 用户用真实账号添加、查询成功）
 5. 切换流程 ← 流程和界面已完成，演示数据下验证；等第一次真实切换验证
+   - 当前登录的号用本地 agy（statusLine）查额度、启动时确认当前账号 ✅（2026-11-30，真实 agy 实测通过）
 6. （可选）用 Swift 自己实现页面读取，替换 cua-driver
 
 ~~`agyq` 命令行 + SKILL.md~~：已取消（见第 7 节）。
@@ -324,6 +334,24 @@ App/AgySwitch.xcodeproj   窗口 App（看板），依赖本地包 AgyCore
 - Chrome 在后台时，点标签页的关闭按钮照样有效（后台点击），查询结果和用时不受影响（10.8 秒）。
 - 查前台程序用 `lsappinfo front` + `lsappinfo info -only bundleid,pid <ASN>`，两次共约 10 毫秒，不需要权限。不用 `NSWorkspace.frontmostApplication`：没有 run loop 时可能是旧值。
 - **两次查询不能同时进行**：同一个 profile 同时多出两个新标签页，两边都认不出自己的标签页（`tabNotFound`），都不会关。实测撞过一次（开发中手动跑实测时，App 也在查），留下两个标签页要手动关。App 内有全局锁；开发时跑实测要避开 App 正在查的时候。
+
+### 本地 agy 的 statusLine（2026-11-30 实测，agy 1.5.20）
+
+- `agy -p` 模式不会调用 statusLine，只有交互模式会；交互模式要求 stdin/stdout 是终端，所以在虚拟终端（`openpty`）里启动，窗口设成 160×40。
+- statusLine 命令由 shell 执行，继承 agy 的环境变量：临时文件的路径通过环境变量 `AGYSWITCH_STATUS_FILE` 传给它，命令里不用拼路径。先写 `.part` 再改名，读的时候不会读到半份 JSON。
+- 时间线（每次 JSON 变化时记录）：
+  - 0.13 秒：`agent_state` 为 `authenticating`，没有邮箱（已经登录也这样）；
+  - 约 0.5 秒：`initializing`，有邮箱，`quota` 为 null；
+  - 约 3.4–4.7 秒：有 `quota`（四个编号都在），`plan_tier` 为空。
+  - 所以"没登录"要等 `authenticating` 持续 5 秒以上才算。
+- 结束 agy：
+  - 只发一次 SIGINT 退不掉；在终端里按两次 Ctrl-C 约 5.4 秒退出。
+  - SIGTERM 约 3.9 秒正常退出。
+  - agy 启动时会带起用户配置的 MCP 服务（实测：本地 MCP 服务的子进程），正常退出时会一起关掉；直接 SIGKILL 会把子进程留下。所以用 SIGTERM 并等它退出（最多 10 秒才 SIGKILL）。
+  - 官方没有"只对这一次关闭 MCP"的设置（`agy mcp disable` 会永久改用户配置，不用）。
+- Swift 实现实测：只认账号用时约 5.8 秒，账号 + 额度约 8.5 秒；两次邮箱一致，额度与 `/usage` 一致；结束后没有残留的 agy 或 MCP 子进程，临时文件夹已删除。
+- 对比 `agy -p "/usage" --output-format json`：约 8–11 秒，`command.data.groups[].buckets[]` 里有 `remaining_fraction`、`reset_time` 和和网页一样的英文说明文字，但没有邮箱。
+- ACP 的 `initialize` 返回里也没有邮箱（只有能力列表和登录方式）。
 
 ### 额度页结构（2026-11-30 采集，见 `Tests/AgyCoreTests/Fixtures/`）
 

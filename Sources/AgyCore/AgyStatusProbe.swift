@@ -1,0 +1,159 @@
+import Darwin
+import Foundation
+
+// 在一个虚拟终端（pty）里以交互模式启动 agy，临时挂一个 statusLine 命令，把状态 JSON 存进临时文件。
+// - `--settings` 只对这一次启动生效、不保存，用户自己的 statusLine 配置不受影响。
+// - 不需要在终端里输入任何东西：拿到数据后结束 agy（等它正常退出，约 4 秒）。
+// - `-p` 模式不会调用 statusLine（2026-11-30 实测），所以必须是交互模式，而交互模式要求 stdin/stdout 是终端。
+
+public struct AgyStatusProbe: AgyStatusReading {
+    /// 通过环境变量把临时文件的位置告诉 statusLine 命令：路径不用拼进命令里，不用操心引号
+    static let fileVariable = "AGYSWITCH_STATUS_FILE"
+    /// 先写到 .part，写完再改名：读的时候不会读到写了一半的 JSON
+    static let settings = #"{"statusLine":{"type":"command","enabled":true,"command":"cat > \"$AGYSWITCH_STATUS_FILE.part\" && mv \"$AGYSWITCH_STATUS_FILE.part\" \"$AGYSWITCH_STATUS_FILE\""}}"#
+
+    let executable: String
+    /// 实测约 0.5 秒给出邮箱、约 3.5–4.7 秒给出额度；之后结束 agy 还要约 4 秒
+    var timeout: Duration = .seconds(20)
+    var interval: Duration = .milliseconds(100)
+    /// 刚启动的约 0.4 秒里，即使已经登录，agent_state 也是 "authenticating"、没有邮箱（实测）。
+    /// 一直这样超过这个时间，才算没登录
+    var loginGrace: Duration = .seconds(5)
+    var now: @Sendable () -> Date = { Date() }
+
+    public static func live() throws -> AgyStatusProbe {
+        AgyStatusProbe(executable: try AgyLogin.locate())
+    }
+
+    public func read(includeQuota: Bool) async throws -> AgyStatus {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AgySwitch-status-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let statusFile = folder.appendingPathComponent("status.json")
+
+        var environment = ProcessInfo.processInfo.environment
+        environment[Self.fileVariable] = statusFile.path
+        environment["TERM"] = "xterm-256color"   // 从 Finder 打开的 App 没有 TERM
+        let terminal = try PseudoTerminalProcess.launch(
+            executable: executable, arguments: ["--settings", Self.settings],
+            environment: environment, directory: folder)
+
+        // 不论结果如何，都要结束 agy 再返回
+        let result: Result<AgyStatus, any Error>
+        do {
+            result = .success(try await waitForStatus(in: statusFile, terminal: terminal, includeQuota: includeQuota))
+        } catch {
+            result = .failure(error)
+        }
+        await terminal.stop()
+        return try result.get()
+    }
+
+    /// 每隔一会儿读一次临时文件，直到拿到需要的数据。
+    private func waitForStatus(in file: URL, terminal: PseudoTerminalProcess,
+                               includeQuota: Bool) async throws -> AgyStatus {
+        var waited: Duration = .zero
+        while waited < timeout {
+            if let data = try? Data(contentsOf: file), let payload = AgyStatusLine.decode(data) {
+                if let email = payload.normalizedEmail {
+                    if !includeQuota {
+                        return AgyStatus(email: email, snapshot: nil)
+                    }
+                    if let quota = payload.quota, !quota.isEmpty {
+                        let snapshot = QuotaSnapshot(
+                            email: email, fetchedAt: WebQuotaProbe.wholeSeconds(now()), source: .agyCLI,
+                            plan: nil, groups: try AgyStatusLine.groups(from: quota))
+                        return AgyStatus(email: email, snapshot: snapshot)
+                    }
+                } else if payload.agentState == "authenticating", waited >= loginGrace {
+                    throw AgyStatusError.notLoggedIn
+                }
+            }
+            if !terminal.isRunning {
+                throw AgyStatusError.exited
+            }
+            try await Task.sleep(for: interval)
+            waited += interval
+        }
+        throw AgyStatusError.timedOut
+    }
+}
+
+/// 在虚拟终端里运行的一个进程。
+/// @unchecked Sendable：Process 和 FileHandle 本身不是 Sendable，这里只在 launch / stop 里操作它们。
+final class PseudoTerminalProcess: @unchecked Sendable {
+    private let process: Process
+    private let master: FileHandle
+
+    private init(process: Process, master: FileHandle) {
+        self.process = process
+        self.master = master
+    }
+
+    static func launch(executable: String, arguments: [String], environment: [String: String],
+                       directory: URL) throws -> PseudoTerminalProcess {
+        guard FileManager.default.isExecutableFile(atPath: executable) else {
+            throw LoginError.agyNotFound
+        }
+        // openpty 创建一对相连的端点：master 是"终端窗口"这一端，slave 交给 agy 当作它的终端
+        var masterFD: Int32 = -1
+        var slaveFD: Int32 = -1
+        var size = winsize(ws_row: 40, ws_col: 160, ws_xpixel: 0, ws_ypixel: 0)
+        guard openpty(&masterFD, &slaveFD, nil, nil, &size) == 0 else {
+            throw CommandError.notExecutable(executable)
+        }
+        let master = FileHandle(fileDescriptor: masterFD, closeOnDealloc: true)
+        let slave = FileHandle(fileDescriptor: slaveFD, closeOnDealloc: true)
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = arguments
+        process.environment = environment
+        process.currentDirectoryURL = directory
+        process.standardInput = slave
+        process.standardOutput = slave
+        process.standardError = slave
+
+        // agy 会不停地往终端里画界面。必须一直读走，否则缓冲区满了 agy 就卡住。
+        // 用 read(upToCount:)：出错时抛 Swift 错误；availableData 出错会直接让程序崩溃。
+        master.readabilityHandler = { handle in
+            let data = try? handle.read(upToCount: 65_536)
+            if data?.isEmpty ?? true {
+                handle.readabilityHandler = nil   // agy 退出了（读到结尾或出错）
+            }
+        }
+
+        do {
+            try process.run()
+        } catch {
+            master.readabilityHandler = nil
+            throw LoginError.agyNotFound
+        }
+        try? slave.close()   // agy 已经拿到了自己的一份；我们这边不再需要
+        return PseudoTerminalProcess(process: process, master: master)
+    }
+
+    var isRunning: Bool { process.isRunning }
+
+    /// 结束 agy：先 SIGTERM，等它自己退出，10 秒还不退才 SIGKILL。
+    /// - 要等它正常退出：agy 启动时会带起用户配置的 MCP 服务（子进程），正常退出时会一起关掉，
+    ///   直接 SIGKILL 会把它们留下来（2026-11-30 实测：SIGTERM 后约 3.9 秒退出，子进程都关掉了）。
+    /// - 只按一次 Ctrl-C（SIGINT）在启动阶段退不掉（实测）。
+    func stop() async {
+        if process.isRunning {
+            process.terminate()
+            for _ in 0..<100 where process.isRunning {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            if process.isRunning {
+                kill(process.processIdentifier, SIGKILL)
+                for _ in 0..<10 where process.isRunning {
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+            }
+        }
+        master.readabilityHandler = nil
+        try? master.close()
+    }
+}

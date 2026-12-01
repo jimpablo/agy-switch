@@ -113,3 +113,9 @@ func showsQueryAge(secondsAgo: TimeInterval, text: String) {
     #expect(QuotaDisplay.message(for: CuaDriverError.commandFailed(exitCode: 1, message: "daemon not running"))
         .contains("CuaDriver.app"))
 }
+
+@Test func namesQuotaSource() {
+    #expect(QuotaDisplay.source(.web) == "网页")
+    #expect(QuotaDisplay.source(.agyCLI) == "本地 agy")
+    #expect(QuotaDisplay.message(for: AgyStatusError.notLoggedIn) == "agy 没有登录。")
+}

@@ -24,14 +24,25 @@ struct DashboardView: View {
                 SwitchSheet(flow: accountSwitch)
             }
             .safeAreaInset(edge: .bottom) {
-                if let error = dashboard.storageError {
-                    Label(error, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
-                        .padding(8)
-                        .frame(maxWidth: .infinity)
-                        .background(.bar)
+                VStack(spacing: 0) {
+                    if let message = dashboard.currentCheckError {
+                        banner(message, color: .orange)
+                    }
+                    if let error = dashboard.storageError {
+                        banner(error, color: .red)
+                    }
                 }
             }
+            // 窗口出现时确认一次 agy 现在登录的是谁（只看邮箱，约 5 秒）
+            .task { await dashboard.checkCurrentAccount() }
+    }
+
+    private func banner(_ text: String, color: Color) -> some View {
+        Label(text, systemImage: "exclamationmark.triangle.fill")
+            .foregroundStyle(color)
+            .padding(8)
+            .frame(maxWidth: .infinity)
+            .background(.bar)
     }
 
     @ViewBuilder
@@ -72,7 +83,14 @@ struct DashboardView: View {
     /// 没在刷新时是"刷新全部"按钮；刷新中显示进度和"取消"。
     @ViewBuilder
     private var refreshAllControl: some View {
-        if let progress = dashboard.refreshAllProgress {
+        if dashboard.isCheckingCurrent {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text("正在确认当前账号…")
+                    .foregroundStyle(.secondary)
+            }
+            .help("问本地 agy 现在登录的是哪个号")
+        } else if let progress = dashboard.refreshAllProgress {
             HStack(spacing: 8) {
                 ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
                     .frame(width: 80)

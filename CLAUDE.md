@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 AgySwitch is a macOS-only tool (Swift 6 + SwiftUI, local use) for people who own several Google AI Ultra accounts. It does two things:
 
-1. Shows each account's official Antigravity quota: the Gemini group and the Claude/GPT group, each with a weekly window and a 5-hour window. Every value carries the time it was queried.
+1. Shows each account's official Antigravity quota: the Gemini group and the Claude/GPT group, each with a weekly window and a 5-hour window. Every value carries the time it was queried. The account agy is logged into is queried through the local agy; all others through the web page.
 2. Switches which account the local `agy` CLI and Antigravity.app are signed in to. They share one credential.
 
 `docs/DESIGN.md` (in Chinese) is the source of truth for scope, hard rules, flows, data formats, the roadmap (§9) and verified test results (§10). Read it before changing behavior. Record new decisions and test findings there.
@@ -20,6 +20,7 @@ swift build
 swift test                                   # all tests (Swift Testing: @Test / #expect, not XCTest)
 swift test --filter snapshotSurvivesJSONRoundTrip   # single test by name
 AGY_LIVE_EMAIL=<email> swift test --filter liveWebQuotaProbe   # opt-in: really opens Chrome
+AGY_LIVE_STATUS=1 swift test --filter liveAgyStatusProbe        # opt-in: really starts agy
 xcodebuild -project App/AgySwitch.xcodeproj -scheme AgySwitch build   # the app
 ```
 
@@ -46,7 +47,10 @@ xcodebuild -project App/AgySwitch.xcodeproj -scheme AgySwitch build   # the app
   - `WebQuotaProbe` (+ `QuotaBrowser` protocol, `ChromeBrowser`): the open → read → close flow, tested against a simulated Chrome.
   - `FocusRestorer`: Chrome comes to the front despite `open -g`. Before `open`, record the frontmost app (`lsappinfo`); when Chrome takes over, switch back with `open -b <bundleID>` (DESIGN §4, §10).
 - `Storage.swift`: `AccountList` and `SnapshotList` are plain values; `JSONFile` saves them atomically to `~/Library/Application Support/AgySwitch/` (`AppData`).
+- Local agy: `AgyStatus` (statusLine JSON → email + `QuotaSnapshot`, pure) and `AgyStatusProbe` (runs agy in a pty, see "Quota sources").
 - `Dashboard` (`@MainActor @Observable` view model): accounts, snapshots, current account, per-row status, refresh rules.
+  - The current account is refreshed through agy, the others through the web. If agy reports another email, the current account is corrected and the clicked row falls back to the web.
+  - `checkCurrentAccount()` runs when the window appears. It asks agy for the email only, records no quota, and doesn't count as auto-refresh.
   - Refresh-all is strictly sequential, in adding order (user decision, DESIGN §4). Never parallelize it.
   - Refresh and switch are mutually exclusive (`beginSwitch` / `endSwitch`), because the quota probe identifies its tab as "the new tab".
 - `EmailInput`: cleans a manually typed email (full-width `＠` / `。` from the Pinyin input method, whitespace, case) and checks its format. Users often type with a Chinese input method enabled.
@@ -54,9 +58,8 @@ xcodebuild -project App/AgySwitch.xcodeproj -scheme AgySwitch build   # the app
 - Switch flow:
   - `AgyLogin`: keeps `agy acp --login` running and parses its output. Tests use a fake `agy` shell script.
   - `AccountSwitch` (`@MainActor @Observable`): check conflicting apps → start login → submit code → `Dashboard.recordLogin`.
-  - The current account is stored in `current.json`. There is no other detection (DESIGN §8.3).
+  - The current account is stored in `current.json`. It is set by a login through this tool, and corrected from agy's statusLine `email` (DESIGN §8.3).
 - App (`App/AgySwitch/`): `DashboardView`, `AccountRow`, `SwitchSheet`, `AddAccountSheet`. `SampleData` (Debug only) serves previews and the `-sampleData` launch argument: fake data, no Chrome, no agy.
-- Still planned: `AgyUsageProbe`.
 
 ### Quota sources
 
@@ -83,9 +86,14 @@ open -g -na "Google Chrome" --args --profile-email=<email> \
    - `NN%` and the relative "fully refresh in …" text.
 5. When the weekly limit is exhausted, the 5h row has no percentage.
 
-**Current account only.** `agy -p "/usage" --output-format json` uses no quota but returns no email.
-- Buckets are `gemini-weekly`, `gemini-5h`, `3p-weekly` and `3p-5h`, each with `remaining_fraction` and an exact `reset_time`.
-- `reset_time` of `1970-01-01T00:00:00Z` means "no reset time".
+**Current account only: agy's official statusLine** (DESIGN §3, §10).
+- `-p` mode never calls statusLine. So start agy in interactive mode inside a pty, with `--settings '{"statusLine":{…}}'` (this session only; never saved).
+- The statusLine command writes its stdin JSON to the file named by `$AGYSWITCH_STATUS_FILE`. The JSON has `email` (after about 0.5 s) and `quota` (after about 4 s).
+  - Buckets: `gemini-weekly`, `gemini-5h`, `3p-weekly`, `3p-5h`, each with `remaining_fraction`, `reset_time`, and an optional `disabled`.
+  - `reset_time` of `1970-01-01T00:00:00Z` means "no reset time".
+  - For the first ~0.4 s, `agent_state` is `authenticating` with no email even when logged in.
+- Stop agy with SIGTERM and wait (about 4 s). It shuts down the user's MCP child processes; SIGKILL would orphan them.
+- `agy -p "/usage" --output-format json` also works, but it has no email and takes 8–11 s.
 
 ### Login / switch
 

@@ -50,3 +50,9 @@ JSON 数组。每一项是网页内容区（AXWebArea）里的一个元素，保
 - 替换后扫描：邮箱前缀、全名中的每个词都不能再出现。
 
 页面改版后需要重新采集时，按同样的格式和规则生成新文件。
+
+## agy statusLine
+
+`agy-statusline.json`：agy 以交互模式启动约 3.5 秒后交给 statusLine 命令的 JSON（2026-11-30，agy 1.5.20，5x 号，脱敏后）。
+Gemini 两条额度用了一部分；Claude/GPT 两条没用过（`reset_time` 为 1970 年 = 没有恢复时间）。
+邮箱故意写成大小写混合，用来检查会被转成小写。刚启动时 `quota` 是 null，只有邮箱。

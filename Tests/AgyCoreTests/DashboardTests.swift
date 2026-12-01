@@ -324,3 +324,129 @@ private actor SwitchLog {
     #expect(dashboard.snapshots.latest(for: "alice@example.com") == nil)
     #expect(try data.accounts.load() == AccountList())
 }
+
+// MARK: - 当前登录的号：用本地 agy
+
+/// 假的本地 agy：按顺序返回事先准备好的结果，记下每次是否要额度。
+private actor FakeAgy: AgyStatusReading {
+    private(set) var calls: [Bool] = []
+    private var results: [Result<AgyStatus, AgyStatusError>]
+
+    init(_ results: [Result<AgyStatus, AgyStatusError>]) {
+        self.results = results
+    }
+
+    func read(includeQuota: Bool) async throws -> AgyStatus {
+        calls.append(includeQuota)
+        return try (results.isEmpty ? .failure(.timedOut) : results.removeFirst()).get()
+    }
+}
+
+private func agyStatus(_ email: String, at date: Date = now, quota: Bool = true) -> Result<AgyStatus, AgyStatusError> {
+    .success(AgyStatus(email: email, snapshot: quota ? QuotaSnapshot(
+        email: email, fetchedAt: date, source: .agyCLI, plan: nil, groups: []) : nil))
+}
+
+@MainActor
+private func makeDashboard(_ fetcher: FakeFetcher, agy: FakeAgy, data: AppData, emails: [String],
+                           clock: @escaping @Sendable () -> Date = { now }) -> Dashboard {
+    let dashboard = Dashboard(data: data, fetcher: fetcher, agy: agy, environment: DashboardEnvironment(
+        now: clock, sleep: { _ in }, spacing: { .seconds(4) }))
+    for email in emails { dashboard.addAccount(email: email) }
+    return dashboard
+}
+
+/// 启动时确认登录的是谁：只要邮箱，不查额度、不记快照。
+@MainActor
+@Test func checkCurrentAccountMarksLoggedInAccount() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let agy = FakeAgy([agyStatus("bob@example.com", quota: false)])
+    let dashboard = makeDashboard(FakeFetcher([:]), agy: agy, data: data,
+                                  emails: ["alice@example.com", "bob@example.com"])
+
+    await dashboard.checkCurrentAccount()
+
+    #expect(await agy.calls == [false])
+    #expect(dashboard.isCurrent("bob@example.com"))
+    #expect(try data.current.load() == CurrentAccount(email: "bob@example.com", since: now))
+    #expect(dashboard.snapshots.latest(for: "bob@example.com") == nil)
+    #expect(dashboard.currentCheckError == nil)
+    #expect(!dashboard.isCheckingCurrent && !dashboard.isRefreshing)
+}
+
+/// 确认不了（比如 agy 没登录）：原来的记录不动，显示原因。
+@MainActor
+@Test func failedCheckKeepsCurrentAccount() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let dashboard = makeDashboard(FakeFetcher([:]), agy: FakeAgy([.failure(.notLoggedIn)]), data: data,
+                                  emails: ["alice@example.com"])
+    dashboard.recordLogin(email: "alice@example.com")
+
+    await dashboard.checkCurrentAccount()
+
+    #expect(dashboard.isCurrent("alice@example.com"))
+    #expect(dashboard.currentCheckError == "没能确认 agy 当前登录的账号：agy 没有登录。")
+}
+
+/// 当前登录的号用本地 agy 查，不开网页。
+@MainActor
+@Test func refreshCurrentAccountUsesAgy() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let fetcher = FakeFetcher([:])
+    let agy = FakeAgy([agyStatus("alice@example.com")])
+    let dashboard = makeDashboard(fetcher, agy: agy, data: data, emails: ["alice@example.com"])
+    dashboard.recordLogin(email: "alice@example.com")
+
+    #expect(await dashboard.refresh("alice@example.com") == .fetched)
+
+    #expect(await agy.calls == [true])
+    #expect(await fetcher.calls.isEmpty)
+    #expect(dashboard.snapshots.latest(for: "alice@example.com")?.source == .agyCLI)
+    #expect(dashboard.status(of: "alice@example.com") == .idle)
+}
+
+/// agy 实际登录的是别的号（在别处换过号）：额度记到那个号上、改正"当前"，点的这个号改用网页查。
+@MainActor
+@Test func refreshFollowsAccountAgyIsLoggedInto() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let fetcher = FakeFetcher(["alice@example.com": fetched("alice@example.com")])
+    let agy = FakeAgy([agyStatus("bob@example.com")])
+    let dashboard = makeDashboard(fetcher, agy: agy, data: data, emails: ["alice@example.com", "bob@example.com"])
+    dashboard.recordLogin(email: "alice@example.com")
+
+    #expect(await dashboard.refresh("alice@example.com") == .fetched)
+
+    #expect(dashboard.isCurrent("bob@example.com"))
+    #expect(dashboard.snapshots.latest(for: "bob@example.com")?.source == .agyCLI)
+    #expect(await fetcher.calls == ["alice@example.com"])
+    #expect(dashboard.snapshots.latest(for: "alice@example.com")?.source == .web)
+}
+
+/// 本地 agy 只防连点：10 秒内不重复查，过了 10 秒（哪怕不到 1 分钟）就再查。
+@MainActor
+@Test func agyCooldownIsTenSeconds() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let clock = Clock(now)
+    let agy = FakeAgy([agyStatus("alice@example.com"), agyStatus("alice@example.com")])
+    let dashboard = makeDashboard(FakeFetcher([:]), agy: agy, data: data, emails: ["alice@example.com"],
+                                  clock: { clock.now })
+    dashboard.recordLogin(email: "alice@example.com")
+    await dashboard.refresh("alice@example.com")
+
+    clock.now = now.addingTimeInterval(5)
+    #expect(await dashboard.refresh("alice@example.com") == .recent)
+    clock.now = now.addingTimeInterval(15)
+    #expect(await dashboard.refresh("alice@example.com") == .fetched)
+    #expect(await agy.calls == [true, true])
+}
+
+/// 可以在测试里拨动的时钟。
+private final class Clock: @unchecked Sendable {
+    var now: Date
+    init(_ now: Date) { self.now = now }
+}

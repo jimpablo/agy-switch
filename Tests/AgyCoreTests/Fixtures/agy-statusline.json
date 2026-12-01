@@ -1,0 +1,22 @@
+{
+  "agent_state": "initializing",
+  "context_window": {"context_window_size": 0, "current_usage": null, "remaining_percentage": 100, "total_input_tokens": 0, "total_output_tokens": 0, "used_percentage": 0},
+  "conversation_id": "",
+  "cwd": "/private/tmp/agyswitch",
+  "email": "Alice@Example.com",
+  "exceeds_200k_tokens": null,
+  "model": null,
+  "product": "antigravity",
+  "quota": {
+    "3p-5h": {"remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z", "reset_in_seconds": 0},
+    "3p-weekly": {"remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z", "reset_in_seconds": 0},
+    "gemini-5h": {"remaining_fraction": 0.8726511, "reset_time": "2026-12-01T11:48:46Z", "reset_in_seconds": 14491},
+    "gemini-weekly": {"remaining_fraction": 0.95525706, "reset_time": "2026-12-08T06:48:46Z", "reset_in_seconds": 601291}
+  },
+  "sandbox": {"enabled": false},
+  "session_id": "",
+  "terminal_width": 160,
+  "transcript_path": "",
+  "version": "1.5.20",
+  "workspace": {"current_dir": "/private/tmp/agyswitch", "project_dir": "/private/tmp/agyswitch"}
+}

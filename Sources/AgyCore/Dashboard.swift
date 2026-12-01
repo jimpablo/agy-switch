@@ -6,7 +6,8 @@ import Observation
 //
 // 刷新规则（DESIGN §4 频率保护）：
 // - 同一时间只查一个号；
-// - 同一个号 1 分钟内重复点，直接用上次的结果；
+// - 当前登录的号用本地 agy 查（DESIGN §3），其他号用网页查；
+// - 同一个号重复点：网页 1 分钟内、本地 agy 10 秒内，直接用上次的结果；
 // - 刷新全部：按添加顺序逐个查，两次查询之间随机等 3–5 秒，绝不并行（用户决定：尽可能安全）；
 // - 刷新和切换账号互斥：查额度的流程按"新出现的标签页"认自己的标签页，
 //   切换时用户正在 Chrome 里登录，两件事同时做可能认错、甚至关掉登录用的标签页。
@@ -69,8 +70,10 @@ public struct DashboardEnvironment: Sendable {
 @MainActor
 @Observable
 public final class Dashboard {
-    /// 同一个号多久之内不重复查
+    /// 同一个号多久之内不重复查（网页）
     public static let cooldown: TimeInterval = 60
+    /// 本地 agy 多久之内不重复查：只为防止连点（DESIGN §4）
+    public static let agyCooldown: TimeInterval = 10
 
     public private(set) var accounts = AccountList()
     public private(set) var snapshots = SnapshotList()
@@ -79,8 +82,12 @@ public final class Dashboard {
     public private(set) var isRefreshing = false
     /// 正在切换账号。此时刷新按钮应该禁用
     public private(set) var isSwitching = false
-    /// 当前登录的账号；还没通过本工具登录过时为 nil
+    /// 当前登录的账号；还没确认过时为 nil
     public private(set) var current: CurrentAccount?
+    /// 正在确认 agy 当前登录的是谁（启动时，约 5 秒）。此时刷新和切换都要等
+    public private(set) var isCheckingCurrent = false
+    /// 没能确认 agy 当前登录的是谁时的提示
+    public private(set) var currentCheckError: String?
     /// 存盘失败时的提示
     public private(set) var storageError: String?
     private var statuses: [String: RowStatus] = [:]
@@ -88,18 +95,22 @@ public final class Dashboard {
     // @ObservationIgnored：这些变化不需要让界面刷新
     @ObservationIgnored private let data: AppData
     @ObservationIgnored private let fetcher: any QuotaFetching
+    /// 本地 agy；找不到 agy 时为 nil，所有号都用网页查
+    @ObservationIgnored private let agy: (any AgyStatusReading)?
     @ObservationIgnored private let environment: DashboardEnvironment
     @ObservationIgnored private var cancelRequested = false
 
-    public init(data: AppData, fetcher: any QuotaFetching, environment: DashboardEnvironment = DashboardEnvironment()) {
+    public init(data: AppData, fetcher: any QuotaFetching, agy: (any AgyStatusReading)? = nil,
+                environment: DashboardEnvironment = DashboardEnvironment()) {
         self.data = data
         self.fetcher = fetcher
+        self.agy = agy
         self.environment = environment
     }
 
-    /// 用真实的数据文件夹和网页查询。
+    /// 用真实的数据文件夹、网页查询和本地 agy。
     public static func live() throws -> Dashboard {
-        Dashboard(data: try AppData.standard(), fetcher: try WebQuotaProbe.live())
+        Dashboard(data: try AppData.standard(), fetcher: try WebQuotaProbe.live(), agy: try? AgyStatusProbe.live())
     }
 
     /// 读取存盘的账号表和快照。文件损坏时抛出错误（不当成空表，免得之后的保存把它覆盖掉）。
@@ -116,6 +127,34 @@ public final class Dashboard {
     /// 这个号是不是当前登录的号
     public func isCurrent(_ email: String) -> Bool {
         current?.email == AccountList.normalize(email)
+    }
+
+    // MARK: - 当前账号
+
+    /// 确认 agy 现在登录的是谁（App 启动时调用）。只看邮箱，不查额度：不算"自动刷新"（DESIGN §8.3）。
+    /// 用户可能在本工具之外登录过别的号（比如在 Antigravity.app 里），所以不能只信 current.json。
+    public func checkCurrentAccount() async {
+        guard let agy, !isRefreshing, !isSwitching else { return }
+        isRefreshing = true
+        isCheckingCurrent = true
+        defer {
+            isRefreshing = false
+            isCheckingCurrent = false
+        }
+        do {
+            setCurrent(try await agy.read(includeQuota: false).email)
+            currentCheckError = nil
+        } catch {
+            currentCheckError = "没能确认 agy 当前登录的账号：\(QuotaDisplay.message(for: error))"
+        }
+    }
+
+    /// 记下 agy 现在登录的号；和原来一样就不动（保留原来的时间）。
+    private func setCurrent(_ email: String) {
+        let email = AccountList.normalize(email)
+        guard current?.email != email else { return }
+        current = CurrentAccount(email: email, since: environment.now())
+        save()
     }
 
     // MARK: - 刷新
@@ -181,6 +220,29 @@ public final class Dashboard {
         }
 
         statuses[email] = .refreshing
+        if let agy, isCurrent(email) {
+            do {
+                let status = try await agy.read(includeQuota: true)
+                // 邮箱和额度在同一份数据里：额度记到 agy 实际登录的号上
+                setCurrent(status.email)
+                if let snapshot = status.snapshot, accounts.account(for: snapshot.email) != nil {
+                    snapshots.record(snapshot)
+                    save()
+                }
+                if current?.email == email {
+                    statuses[email] = .idle
+                    return .fetched
+                }
+                // agy 登录的已经不是这个号（在别处换过号）：这个号改用网页查，按网页的 1 分钟规则
+                if isRecent(email) {
+                    statuses[email] = .idle
+                    return .recent
+                }
+            } catch {
+                statuses[email] = .failed(QuotaDisplay.message(for: error))
+                return .failed
+            }
+        }
         do {
             let result = try await fetcher.fetch(email: email)
             snapshots.record(result.snapshot)
@@ -194,9 +256,11 @@ public final class Dashboard {
         }
     }
 
+    /// 刚查过：当前登录的号（用本地 agy 查）看 10 秒，其他号（用网页查）看 1 分钟。
     private func isRecent(_ email: String) -> Bool {
         guard let last = snapshots.latest(for: email) else { return false }
-        return environment.now().timeIntervalSince(last.fetchedAt) < Self.cooldown
+        let cooldown = agy != nil && isCurrent(email) ? Self.agyCooldown : Self.cooldown
+        return environment.now().timeIntervalSince(last.fetchedAt) < cooldown
     }
 
     // MARK: - 切换账号

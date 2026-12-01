@@ -170,11 +170,11 @@ public struct AppData: Sendable {
     }
 }
 
-/// 当前登录的账号：最后一次通过本工具成功登录的号（DESIGN §8.3）。
-/// 所有切换都在本工具里进行，所以不需要另外检测 agy 登录的是谁。
+/// agy 当前登录的账号（DESIGN §8.3）：通过本工具登录成功时记下；
+/// App 启动时和用本地 agy 查额度时，按 agy 实际登录的邮箱更正。
 public struct CurrentAccount: Codable, Equatable, Sendable {
     public let email: String
-    /// 什么时候登录的
+    /// 什么时候确认的（登录成功，或者发现 agy 换了号）
     public let since: Date
 
     public init(email: String, since: Date) {

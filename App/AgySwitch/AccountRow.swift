@@ -61,7 +61,7 @@ struct AccountRow: View {
                         .padding(.vertical, 1)
                         .background(Color.accentColor, in: Capsule())
                         .help(dashboard.current.map {
-                            "agy 和 Antigravity 现在登录的是这个号（\($0.since.formatted(date: .abbreviated, time: .shortened)) 通过本工具登录）"
+                            "agy 和 Antigravity 现在登录的是这个号（\($0.since.formatted(date: .abbreviated, time: .shortened)) 确认）"
                         } ?? "")
                 }
             }
@@ -87,7 +87,9 @@ struct AccountRow: View {
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
                 .frame(width: 72, alignment: .trailing)
-                .help(snapshot.map { "查询于 \($0.fetchedAt.formatted(date: .abbreviated, time: .shortened))" } ?? "")
+                .help(snapshot.map {
+                    "查询于 \($0.fetchedAt.formatted(date: .abbreviated, time: .shortened))（来自\(QuotaDisplay.source($0.source))）"
+                } ?? "")
             refreshControl
                 .frame(width: 20)
             switchButton
@@ -121,7 +123,9 @@ struct AccountRow: View {
             }
             .buttonStyle(.borderless)
             .disabled(dashboard.isRefreshing || dashboard.isSwitching)
-            .help("刷新这个号（1 分钟内查过的，直接用上次的结果）")
+            .help(isCurrent
+                  ? "用本地 agy 刷新（约 8 秒，不开网页；10 秒内查过的直接用上次的结果）"
+                  : "用网页刷新（1 分钟内查过的，直接用上次的结果）")
         }
     }
 
