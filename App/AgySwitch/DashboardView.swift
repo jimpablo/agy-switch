@@ -71,8 +71,20 @@ struct DashboardView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        if let status = toolbarStatus {
+            ToolbarItem {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text(status.text)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                .help(status.help)
+            }
+            .sharedBackgroundVisibility(.hidden)   // 只是状态文字，不要按钮那样的玻璃底
+        }
         ToolbarItem {
-            refreshAllControl
+            refreshAllButton
         }
         ToolbarItem {
             Button("添加账号", systemImage: "plus") { isAddingAccount = true }
@@ -80,30 +92,32 @@ struct DashboardView: View {
         }
     }
 
-    /// 没在刷新时是"刷新全部"按钮；刷新中显示进度和"取消"。
-    @ViewBuilder
-    private var refreshAllControl: some View {
+    /// 工具栏左边的状态文字；没事做时为 nil
+    private var toolbarStatus: (text: String, help: String)? {
         if dashboard.isCheckingCurrent {
-            HStack(spacing: 6) {
-                ProgressView().controlSize(.small)
-                Text("正在确认当前账号…")
-                    .foregroundStyle(.secondary)
+            return ("正在确认当前账号…", "问本地 agy 现在登录的是哪个号")
+        }
+        if let progress = dashboard.refreshAllProgress {
+            if isCancelling {
+                return ("正在停止…", "查完当前这个号就停下")
             }
-            .help("问本地 agy 现在登录的是哪个号")
-        } else if let progress = dashboard.refreshAllProgress {
-            HStack(spacing: 8) {
-                ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
-                    .frame(width: 80)
-                // done 是已经查完的个数，正在查的是下一个
-                Text("正在刷新 \(min(progress.done + 1, progress.total))/\(progress.total)")
-                    .monospacedDigit()
-                Button(isCancelling ? "正在停止…" : "取消") {
-                    isCancelling = true
-                    dashboard.cancelRefreshAll()
-                }
-                .disabled(isCancelling)
-                .help("查完当前这个号就停下")
+            // done 是已经查完的个数，正在查的是下一个
+            return ("正在刷新 \(min(progress.done + 1, progress.total))/\(progress.total)",
+                    "按添加顺序逐个刷新，两个号之间等 3–5 秒")
+        }
+        return nil
+    }
+
+    /// 平时是"刷新全部"；刷新全部进行中换成"停止"
+    @ViewBuilder
+    private var refreshAllButton: some View {
+        if dashboard.refreshAllProgress != nil {
+            Button("停止刷新", systemImage: "stop.fill") {
+                isCancelling = true
+                dashboard.cancelRefreshAll()
             }
+            .disabled(isCancelling)
+            .help("停止刷新全部：查完当前这个号就停下")
         } else {
             Button("刷新全部", systemImage: "arrow.clockwise") {
                 isCancelling = false
