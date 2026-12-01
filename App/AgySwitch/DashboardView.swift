@@ -55,13 +55,19 @@ struct DashboardView: View {
         } else {
             // TimelineView：每 30 秒用新的时间重画一次，倒计时和"X 分钟前"会自己走
             TimelineView(.periodic(from: .now, by: 30)) { context in
-                // ScrollViewReader：新加的号在最下面，加完自动滚过去
-                ScrollViewReader { proxy in
-                    // 用 ScrollView + LazyVStack，不用 List（2026-12-01 用户反馈触控板滑动不够顺）：
-                    // List 在 macOS 上边滚边复用、重画行，行里内容多时会卡；这里每行画好后一直保留，滚动只是移动画面
-                    ScrollView {
-                        LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
-                            Section {
+                VStack(spacing: 0) {
+                    // 列名只在表头写一次。表头放在滚动区外面，自然固定在上面
+                    DashboardHeader()
+                        .padding(.horizontal, Self.sideInset)
+                    Divider()
+                    // ScrollViewReader：新加的号在最下面，加完自动滚过去
+                    ScrollViewReader { proxy in
+                        // 触控板滑动要顺（2026-12-01 用户反馈）：
+                        // - 不用 List：它在 macOS 上边滚边复用、重画行，行里内容多时会卡；
+                        // - 也不用 LazyVStack + 固定表头：滚动的每一帧都要重新算哪些行可见、表头放哪，用户试过更卡；
+                        // - 用普通 VStack：二十几行一次画好，滚动时只是移动画面，SwiftUI 不用做任何事。
+                        ScrollView {
+                            VStack(spacing: 0) {
                                 ForEach(accounts) { account in
                                     AccountRow(account: account, dashboard: dashboard, now: context.date) {
                                         accountSwitch = AccountSwitch(target: account.email, dashboard: dashboard,
@@ -73,20 +79,12 @@ struct DashboardView: View {
                                     Divider()
                                         .padding(.horizontal, Self.sideInset)
                                 }
-                            } header: {
-                                // 列名只在表头写一次，滚动时固定在上面
-                                VStack(spacing: 0) {
-                                    DashboardHeader()
-                                        .padding(.horizontal, Self.sideInset)
-                                    Divider()
-                                }
-                                .background(.background)
                             }
                         }
-                    }
-                    .onChange(of: accounts.count) { oldCount, newCount in
-                        guard newCount > oldCount, let last = accounts.last else { return }
-                        withAnimation(.smooth) { proxy.scrollTo(last.id, anchor: .bottom) }
+                        .onChange(of: accounts.count) { oldCount, newCount in
+                            guard newCount > oldCount, let last = accounts.last else { return }
+                            withAnimation(.smooth) { proxy.scrollTo(last.id, anchor: .bottom) }
+                        }
                     }
                 }
             }

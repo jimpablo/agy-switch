@@ -66,7 +66,10 @@ xcodebuild -project App/AgySwitch.xcodeproj -scheme AgySwitch build   # the app
   - `SwitchSheet` and `AddAccountSheet` share `LoginFlowView` and `LoginFlowButtons`.
   - The current account is stored in `current.json`. It is set by a login through this tool, and corrected from agy's statusLine `email` (DESIGN §8.3).
 - App (`App/AgySwitch/`): `DashboardView`, `AccountRow`, `SwitchSheet` (+ `LoginFlowView`), `AddAccountSheet`.
-  - The board is a `ScrollView` + `LazyVStack` with a pinned header (`DashboardHeader`), not a `List`, for smooth trackpad scrolling.
+  - The board is a plain `VStack` in a `ScrollView`, with the header (`DashboardHeader`) outside the scroll area. This keeps trackpad scrolling smooth.
+    - Do not use a `List`: it re-renders rows while scrolling.
+    - Do not use a `LazyVStack` with a pinned header: the user found it even worse.
+    - Keep `.textSelection` on the email and error notices only. Hundreds of selectable texts make scrolling stutter.
   - Header and rows share column widths via `DashboardLayout`.
   - Reordering is drag-and-drop from the row's handle (`.draggable` / `.dropDestination`). `SampleData` (Debug only) serves previews and the `-sampleData` launch argument: fake data, no Chrome, no agy.
 
