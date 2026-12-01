@@ -150,7 +150,7 @@ private actor OutcomeLog {
 
 // MARK: - 刷新全部
 
-/// 按给定的顺序逐个查；只在两次真正的查询之间等待间隔；1 分钟内查过的跳过。
+/// 按添加顺序逐个查；只在两次真正的查询之间等待间隔；1 分钟内查过的跳过。
 @MainActor
 @Test func refreshAllGoesOneByOneWithSpacing() async throws {
     let data = temporaryData()
@@ -160,12 +160,11 @@ private actor OutcomeLog {
     let sleepLog = SleepLog()
     let dashboard = makeDashboard(fetcher, data: data, emails: emails, sleepLog: sleepLog)
     await dashboard.refresh("b@example.com")   // b 刚查过，刷新全部时跳过
-    await fetcher.setOnFetch { _ in }
 
-    await dashboard.refreshAll(order: ["c@example.com", "a@example.com", "b@example.com", "d@example.com"])
+    await dashboard.refreshAll()
 
-    #expect(await fetcher.calls == ["b@example.com", "c@example.com", "a@example.com", "d@example.com"])
-    #expect(await sleepLog.durations == [.seconds(4), .seconds(4)])   // c→a、a→d 之间各等一次
+    #expect(await fetcher.calls == ["b@example.com", "a@example.com", "c@example.com", "d@example.com"])
+    #expect(await sleepLog.durations == [.seconds(4), .seconds(4)])   // a→c、c→d 之间各等一次
     #expect(dashboard.refreshAllProgress == nil)
     #expect(emails.allSatisfy { dashboard.status(of: $0) == .idle })
 }

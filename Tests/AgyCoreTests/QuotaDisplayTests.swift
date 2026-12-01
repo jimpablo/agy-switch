@@ -79,36 +79,6 @@ func showsQueryAge(secondsAgo: TimeInterval, text: String) {
     #expect(QuotaDisplay.label(group: "New Models", kind: .weekly) == "New Models 周")   // 认不出的组名原样显示
 }
 
-// MARK: - 排序
-
-private func snapshot(_ email: String, claudeWeekly: QuotaWindow) -> QuotaSnapshot {
-    QuotaSnapshot(email: email, fetchedAt: now, source: .web, plan: nil, groups: [
-        QuotaGroup(name: "Claude and GPT models", windows: [claudeWeekly]),
-    ])
-}
-
-/// 当前登录的号永远在最前；其余按 Claude 周剩余从多到少；用完的靠后；没查过的最后；一样多时保持添加顺序。
-@Test func sortsByClaudeWeeklyWithCurrentFirst() {
-    let accounts = ["a", "b", "c", "d", "e", "f"].map { Account(email: "\($0)@example.com") }
-    let snapshots = SnapshotList([
-        snapshot("a@example.com", claudeWeekly: window(.available, 0.3, usedSome: true)),
-        snapshot("b@example.com", claudeWeekly: window(.exhausted, 0.0, usedSome: true)),
-        snapshot("c@example.com", claudeWeekly: window(.available, 0.9, usedSome: true)),
-        snapshot("e@example.com", claudeWeekly: window(.available, 0.3, usedSome: true)),
-        snapshot("f@example.com", claudeWeekly: window(.available, 0.1, usedSome: true)),
-    ])
-
-    let sorted = QuotaDisplay.sorted(accounts, snapshots: snapshots, by: .claudeWeekly, current: "f@example.com")
-
-    #expect(sorted.map(\.email) == ["f", "c", "a", "e", "b", "d"].map { "\($0)@example.com" })
-}
-
-@Test func addedOrderKeepsCurrentFirst() {
-    let accounts = ["a", "b", "c"].map { Account(email: "\($0)@example.com") }
-    let sorted = QuotaDisplay.sorted(accounts, snapshots: SnapshotList(), by: .added, current: "c@example.com")
-    #expect(sorted.map(\.email) == ["c@example.com", "a@example.com", "b@example.com"])
-}
-
 // MARK: - 失败原因
 
 @Test func explainsFailuresWithNextStep() {

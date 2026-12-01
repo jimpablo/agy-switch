@@ -7,7 +7,7 @@ import Observation
 // 刷新规则（DESIGN §4 频率保护）：
 // - 同一时间只查一个号；
 // - 同一个号 1 分钟内重复点，直接用上次的结果；
-// - 刷新全部：逐个查，两次查询之间随机等 3–5 秒，绝不并行（用户决定：尽可能安全）。
+// - 刷新全部：按添加顺序逐个查，两次查询之间随机等 3–5 秒，绝不并行（用户决定：尽可能安全）。
 
 /// 查一个账号额度的接口。真实实现是网页查询（WebQuotaProbe）；测试时用假的。
 public protocol QuotaFetching: Sendable {
@@ -116,14 +116,12 @@ public final class Dashboard {
         return await refreshOne(email)
     }
 
-    /// 刷新全部：按 order 的顺序（默认按添加顺序）逐个查。界面传入当前的排序，最关心的号最先更新。
-    public func refreshAll(order: [String]? = nil) async {
+    /// 刷新全部：按添加顺序逐个查。
+    public func refreshAll() async {
         guard !isRefreshing else { return }
         isRefreshing = true
         cancelRequested = false
-        let emails = (order ?? accounts.accounts.map(\.email))
-            .map(AccountList.normalize)
-            .filter { accounts.account(for: $0) != nil }
+        let emails = accounts.accounts.map(\.email)
         defer {
             isRefreshing = false
             refreshAllProgress = nil

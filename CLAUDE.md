@@ -44,8 +44,9 @@ xcodebuild -project App/AgySwitch.xcodeproj -scheme AgySwitch build   # the app
   - `CommandRunner` / `ProcessRunner`, `CuaDriverClient`: run `cua-driver call …`.
   - `WebQuotaProbe` (+ `QuotaBrowser` protocol, `ChromeBrowser`): the open → read → close flow, tested against a simulated Chrome.
 - `Storage.swift`: `AccountList` and `SnapshotList` are plain values; `JSONFile` saves them atomically to `~/Library/Application Support/AgySwitch/` (`AppData`).
-- `Dashboard` (`@MainActor @Observable` view model): accounts, snapshots, per-row status, refresh rules. Refresh-all is strictly sequential (user decision, DESIGN §4); never parallelize it.
-- `QuotaDisplay`: pure display formatting (remaining text, countdown, age, sorting, error messages).
+- `Dashboard` (`@MainActor @Observable` view model): accounts, snapshots, per-row status, refresh rules.
+  - Refresh-all is strictly sequential, in adding order (user decision, DESIGN §4). Never parallelize it.
+- `QuotaDisplay`: pure display formatting (remaining text, countdown, age, error messages). No sorting (user decision): accounts are shown in adding order.
 - Still planned: the dashboard UI in the app, then `AgyUsageProbe` and the switch flow.
 
 ### Quota sources

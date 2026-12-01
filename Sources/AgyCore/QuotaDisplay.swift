@@ -83,53 +83,6 @@ public enum QuotaDisplay {
         return "\(name) \(kind == .weekly ? "周" : "5 小时")"
     }
 
-    // MARK: - 排序
-
-    public enum SortOrder: String, CaseIterable, Sendable {
-        /// 添加顺序
-        case added
-        /// Claude/GPT 周额度剩余从多到少
-        case claudeWeekly
-        /// Gemini 周额度剩余从多到少
-        case geminiWeekly
-    }
-
-    /// 排序：当前登录的号永远在最前；其余按选定的顺序。一样多时保持添加顺序。
-    public static func sorted(_ accounts: [Account], snapshots: SnapshotList, by order: SortOrder,
-                              current: String?) -> [Account] {
-        let current = current.map(AccountList.normalize)
-        // Swift 的 sort 不保证"一样大的保持原来顺序"，所以带上原来的位置一起比较
-        return accounts.enumerated().sorted { left, right in
-            let leftIsCurrent = left.element.email == current
-            let rightIsCurrent = right.element.email == current
-            if leftIsCurrent != rightIsCurrent { return leftIsCurrent }
-
-            let leftScore = score(left.element, snapshots: snapshots, order: order)
-            let rightScore = score(right.element, snapshots: snapshots, order: order)
-            if leftScore != rightScore { return leftScore > rightScore }
-            return left.offset < right.offset
-        }.map(\.element)
-    }
-
-    /// 排序用的分数：剩余比例；用完 -1；没查过 -2（排最后）。按添加顺序时都一样。
-    private static func score(_ account: Account, snapshots: SnapshotList, order: SortOrder) -> Double {
-        let group: String
-        switch order {
-        case .added: return 0
-        case .claudeWeekly: group = "Claude and GPT models"
-        case .geminiWeekly: group = "Gemini Models"
-        }
-        guard let weekly = snapshots.latest(for: account.email)?
-            .groups.first(where: { $0.name == group })?
-            .windows.first(where: { $0.kind == .weekly }) else {
-            return -2
-        }
-        switch weekly.status {
-        case .available: return weekly.remainingFraction ?? -2
-        case .exhausted, .notApplicable: return -1
-        }
-    }
-
     // MARK: - 失败原因
 
     /// 查询失败时，给用户看的原因和下一步。
