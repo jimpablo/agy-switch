@@ -98,4 +98,4 @@ scripts/package.sh                                                    # 打包 D
 
 ## 许可证
 
-[MIT](LICENSE)。AgySwitch 是非官方工具，与 Google 没有关联。请只将它用于你本人独立付费的账号。
+[MIT](LICENSE)
