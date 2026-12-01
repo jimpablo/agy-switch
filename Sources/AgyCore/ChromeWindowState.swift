@@ -21,12 +21,14 @@ struct AXElement: Sendable, Equatable {
     let value: String?
     let description: String?
     let isSelected: Bool
+    /// in_web_content：cua-driver 自己判断的"是否属于网页内容"，用来和 parent_index 的判断交叉核对
+    let isInWebContent: Bool
     /// element_token：点击时用，只在下一次读取之前有效
     let token: String?
 
     init(index: Int, parent: Int? = nil, role: String, subrole: String? = nil,
          title: String? = nil, label: String? = nil, value: String? = nil, description: String? = nil,
-         isSelected: Bool = false, token: String? = nil) {
+         isSelected: Bool = false, isInWebContent: Bool = false, token: String? = nil) {
         self.index = index
         self.parent = parent
         self.role = role
@@ -36,6 +38,7 @@ struct AXElement: Sendable, Equatable {
         self.value = value
         self.description = description
         self.isSelected = isSelected
+        self.isInWebContent = isInWebContent
         self.token = token
     }
 
@@ -51,6 +54,7 @@ extension AXElement: Decodable {
         case index = "element_index"
         case parent = "parent_index"
         case role, subrole, title, label, value, description, selected
+        case isInWebContent = "in_web_content"
         case token = "element_token"
     }
 
@@ -66,6 +70,7 @@ extension AXElement: Decodable {
         value = try? container.decode(String.self, forKey: .value)
         description = try container.decodeIfPresent(String.self, forKey: .description)
         isSelected = try container.decodeIfPresent(Bool.self, forKey: .selected) ?? false
+        isInWebContent = try container.decodeIfPresent(Bool.self, forKey: .isInWebContent) ?? false
         token = try container.decodeIfPresent(String.self, forKey: .token)
     }
 }
@@ -76,8 +81,9 @@ struct WindowStateResponse: Decodable, Sendable {
 }
 
 enum ChromeWindowError: Error, Equatable, Sendable {
-    /// "网页内容区"里出现了浏览器自己的界面（标签页、菜单栏）：范围判断出错，结果不能用。
-    case browserUIInWebArea
+    /// 顺着 parent_index 算进网页内容区的元素，cua-driver 却说它不是网页内容：
+    /// 两种判断对不上，说明范围判断出了错，结果不能用。
+    case webAreaMismatch
 }
 
 /// 一次读取到的 Chrome 窗口：标签栏 + 当前标签页的网页内容区。
@@ -95,18 +101,21 @@ struct ChromeWindowState: Sendable, Equatable {
     /// 网页内容区的元素；窗口里还没有网页内容区时为 nil
     let webArea: [PageElement]?
 
-    /// 防漏检查：这些角色只属于浏览器界面，绝不应该出现在网页内容区里。
-    /// （AXMenuItem 不在其中：网页自己的下拉菜单也用这个角色。）
-    static let browserUIRoles: Set<String> = ["AXRadioButton", "AXMenuBar", "AXMenuBarItem", "AXTabGroup"]
-
     init(tabs: [Tab], webArea: [PageElement]?) {
         self.tabs = tabs
         self.webArea = webArea
     }
 
     init(elements: [AXElement]) throws {
+        let tree = Tree(elements)
+
         let tabs = elements
-            .filter { $0.role == "AXRadioButton" && $0.subrole == "AXTabButton" }
+            .filter { element in
+                // 浏览器的标签页。网页里的选项卡也可能是同样的角色，所以要排除网页内容里的
+                element.role == "AXRadioButton" && element.subrole == "AXTabButton"
+                    && !element.isInWebContent
+                    && !tree.ancestors(of: element).contains { $0.role == "AXWebArea" }
+            }
             .map { tab in
                 // 关闭按钮：上级正好是这个标签页的 "Close" 按钮
                 let close = elements.first { $0.parent == tab.index && $0.role == "AXButton" && $0.text == "Close" }
@@ -115,7 +124,7 @@ struct ChromeWindowState: Sendable, Equatable {
                            isSelected: tab.isSelected,
                            closeButtonToken: close?.token)
             }
-        self.init(tabs: tabs, webArea: try Self.webArea(in: elements))
+        self.init(tabs: tabs, webArea: try Self.webArea(in: tree))
     }
 
     /// "Antigravity - Memory usage - 271 MB" → "Antigravity"。
@@ -125,38 +134,48 @@ struct ChromeWindowState: Sendable, Equatable {
         return String(raw[..<suffix.lowerBound])
     }
 
-    private static func webArea(in elements: [AXElement]) throws -> [PageElement]? {
-        guard let area = elements.first(where: { $0.role == "AXWebArea" }) else { return nil }
-
-        // 按编号查元素。uniquingKeysWith：万一编号重复，保留第一个（正常不会发生）。
-        let byIndex = Dictionary(elements.map { ($0.index, $0) }, uniquingKeysWith: { first, _ in first })
-
-        /// 顺着 parent_index 往上走，能不能走到内容区。
-        /// 最多走 elements.count 步：防止数据异常（上级链成环）时死循环。
-        func isInsideWebArea(_ element: AXElement) -> Bool {
-            var parent = element.parent
-            var steps = 0
-            while let current = parent, steps < elements.count {
-                if current == area.index { return true }
-                parent = byIndex[current]?.parent
-                steps += 1
-            }
-            return false
-        }
+    private static func webArea(in tree: Tree) throws -> [PageElement]? {
+        guard let area = tree.elements.first(where: { $0.role == "AXWebArea" }) else { return nil }
 
         var result: [PageElement] = []
-        for element in elements where isInsideWebArea(element) {
-            if browserUIRoles.contains(element.role) {
-                throw ChromeWindowError.browserUIInWebArea
+        for element in tree.elements where tree.ancestors(of: element).contains(where: { $0.index == area.index }) {
+            // 防漏检查：两种独立的判断必须一致。
+            // 不按角色检查：网页自己的单选框、选项卡也是 AXRadioButton，曾经因此误报。
+            guard element.isInWebContent else {
+                throw ChromeWindowError.webAreaMismatch
             }
             // 标题、链接下面的 AXStaticText 是上级自己的文字，重复了，跳过
             if element.role == "AXStaticText",
-               let parentRole = element.parent.flatMap({ byIndex[$0]?.role }),
+               let parentRole = element.parent.flatMap({ tree.byIndex[$0]?.role }),
                parentRole == "AXHeading" || parentRole == "AXLink" {
                 continue
             }
             result.append(PageElement(role: element.role, text: element.text))
         }
         return result
+    }
+
+    /// 按 parent_index 组织起来的元素，方便往上找上级。
+    private struct Tree {
+        let elements: [AXElement]
+        /// 按编号查元素。uniquingKeysWith：万一编号重复，保留第一个（正常不会发生）。
+        let byIndex: [Int: AXElement]
+
+        init(_ elements: [AXElement]) {
+            self.elements = elements
+            byIndex = Dictionary(elements.map { ($0.index, $0) }, uniquingKeysWith: { first, _ in first })
+        }
+
+        /// 顺着 parent_index 往上的所有上级，由近到远。
+        /// 最多走 elements.count 步：防止数据异常（上级链成环）时死循环。
+        func ancestors(of element: AXElement) -> [AXElement] {
+            var result: [AXElement] = []
+            var parent = element.parent
+            while let index = parent, let ancestor = byIndex[index], result.count < elements.count {
+                result.append(ancestor)
+                parent = ancestor.parent
+            }
+            return result
+        }
     }
 }

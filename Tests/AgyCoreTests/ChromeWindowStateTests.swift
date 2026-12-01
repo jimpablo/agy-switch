@@ -52,16 +52,30 @@ private func loadWindow() throws -> ChromeWindowState {
     #expect(window.webArea == nil)   // 页面还没加载出内容区
 }
 
-/// 防漏检查：如果"内容区"里出现了浏览器自己的界面元素，说明判断范围出了错，
-/// 整个结果都不能用——宁可失败，也不能把其他标签页的标题当成页面内容。
-@Test func browserUIInsideWebAreaIsRejected() {
-    #expect(throws: ChromeWindowError.browserUIInWebArea) {
+/// 防漏检查：两种独立的判断必须一致——顺着 parent_index 算进内容区的元素，
+/// cua-driver 自己的 in_web_content 标记也必须是 true。对不上说明范围判断出了错，
+/// 整个结果都不能用：宁可失败，也不能把其他标签页的标题当成页面内容。
+@Test func webAreaMustAgreeWithCuaDriverFlag() {
+    #expect(throws: ChromeWindowError.webAreaMismatch) {
         try ChromeWindowState(elements: [
             AXElement(index: 0, role: "AXWindow"),
-            AXElement(index: 1, parent: 0, role: "AXWebArea"),
-            AXElement(index: 2, parent: 1, role: "AXRadioButton", title: "Some other tab"),
+            AXElement(index: 1, parent: 0, role: "AXWebArea", isInWebContent: true),
+            AXElement(index: 2, parent: 1, role: "AXStaticText", value: "Some other tab", isInWebContent: false),
         ])
     }
+}
+
+/// 网页自己的单选框、选项卡也用 AXRadioButton 这个角色，不能因为角色就拒绝。
+/// （2026-11-30 实测：按角色检查时，用户另一个窗口里的网页触发了误报。）
+@Test func pageRadioButtonsAreFine() throws {
+    let window = try ChromeWindowState(elements: [
+        AXElement(index: 0, role: "AXWindow"),
+        AXElement(index: 1, parent: 0, role: "AXWebArea", isInWebContent: true),
+        AXElement(index: 2, parent: 1, role: "AXRadioButton", subrole: "AXTabButton", title: "Monthly",
+                  isInWebContent: true),
+    ])
+    #expect(window.webArea == [PageElement(role: "AXRadioButton", text: "Monthly")])
+    #expect(window.tabs.isEmpty)   // 网页里的选项卡不是浏览器的标签页
 }
 
 /// 元素文字：优先 value（必须是文字），然后 title、label、description。
