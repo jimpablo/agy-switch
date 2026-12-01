@@ -288,7 +288,7 @@ public final class Dashboard {
 
     // MARK: - 账号
 
-    /// 手动添加账号（临时入口；登录成功时会自动添加，见 recordLogin）。
+    /// 手动添加账号：只加进看板，不改变 agy 当前登录的号（登录添加见 recordLogin）。
     public func addAccount(email: String) {
         if accounts.add(email: email) {
             save()

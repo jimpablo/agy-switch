@@ -40,7 +40,7 @@ private actor FakeWorld {
 }
 
 @MainActor
-private func makeSwitch(to target: String, session: FakeSession, world: FakeWorld,
+private func makeSwitch(to target: String?, session: FakeSession, world: FakeWorld,
                         dashboard: Dashboard) -> AccountSwitch {
     AccountSwitch(target: target, dashboard: dashboard, environment: SwitchEnvironment(
         runningApps: { await world.running },
@@ -181,4 +181,90 @@ private struct NoFetcher: QuotaFetching {
     #expect(await session.submitCount == 0)
     #expect(!dashboard.isSwitching)
     #expect(dashboard.current == nil)
+}
+
+// MARK: - 添加账号（不指定目标，登录上哪个号就加哪个）
+
+@MainActor
+@Test func addingLogsInAndAddsNewAccount() async throws {
+    let (dashboard, data) = makeDashboard()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let world = FakeWorld()
+    let flow = makeSwitch(to: nil, session: FakeSession(.success("Carol@Example.com")), world: world,
+                          dashboard: dashboard)
+    #expect(flow.isAdding)
+
+    await flow.start()
+    await flow.openInChrome()   // 不知道是哪个 profile：什么也不做，只能复制链接
+    #expect(await world.opened.isEmpty)
+
+    await flow.submit(code: "code")
+    #expect(flow.step == .succeeded(email: "Carol@Example.com"))
+    #expect(flow.addedNewAccount)
+    #expect(!flow.loggedInOtherAccount)   // 没有目标，不算"登录的不是目标账号"
+    #expect(dashboard.accounts.accounts.map(\.email) == ["alice@example.com", "bob@example.com", "carol@example.com"])
+    #expect(dashboard.isCurrent("carol@example.com"))
+}
+
+/// 登录的号已经在看板里：不重复添加，只是切换到它。
+@MainActor
+@Test func addingExistingAccountJustSwitches() async throws {
+    let (dashboard, data) = makeDashboard()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let flow = makeSwitch(to: nil, session: FakeSession(.success("bob@example.com")), world: FakeWorld(),
+                          dashboard: dashboard)
+
+    await flow.start()
+    await flow.submit(code: "code")
+
+    #expect(!flow.addedNewAccount)
+    #expect(dashboard.accounts.accounts.count == 2)
+    #expect(dashboard.isCurrent("bob@example.com"))
+}
+
+/// 假的本地 agy：总是报告登录的是 email，并给一份额度。
+private struct FakeAgy: AgyStatusReading {
+    let email: String
+    func read(includeQuota: Bool) async throws -> AgyStatus {
+        AgyStatus(email: email, snapshot: QuotaSnapshot(email: email, fetchedAt: now, source: .agyCLI,
+                                                         plan: nil, groups: []))
+    }
+}
+
+/// 登录添加成功后，顺便用 agy CLI 查一次这个号的额度。
+@MainActor
+@Test func addingRefreshesNewAccountThroughAgy() async throws {
+    let data = AppData(directory: FileManager.default.temporaryDirectory
+        .appendingPathComponent("AgySwitchTests-\(UUID().uuidString)"))
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let dashboard = Dashboard(data: data, fetcher: NoFetcher(), agy: FakeAgy(email: "carol@example.com"),
+                              environment: DashboardEnvironment(now: { now }))
+    let flow = makeSwitch(to: nil, session: FakeSession(.success("carol@example.com")), world: FakeWorld(),
+                          dashboard: dashboard)
+
+    await flow.start()
+    await flow.submit(code: "code")
+
+    #expect(dashboard.snapshots.latest(for: "carol@example.com")?.source == .agyCLI)
+    #expect(flow.quotaOutcome == .fetched && !flow.isQueryingQuota)
+    #expect(!dashboard.isRefreshing && !dashboard.isSwitching)
+}
+
+/// 切换（有目标账号）不在这里查额度。
+@MainActor
+@Test func switchingDoesNotRefresh() async throws {
+    let data = AppData(directory: FileManager.default.temporaryDirectory
+        .appendingPathComponent("AgySwitchTests-\(UUID().uuidString)"))
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let dashboard = Dashboard(data: data, fetcher: NoFetcher(), agy: FakeAgy(email: "bob@example.com"),
+                              environment: DashboardEnvironment(now: { now }))
+    dashboard.addAccount(email: "bob@example.com")
+    let flow = makeSwitch(to: "bob@example.com", session: FakeSession(.success("bob@example.com")),
+                          world: FakeWorld(), dashboard: dashboard)
+
+    await flow.start()
+    await flow.submit(code: "code")
+
+    #expect(dashboard.snapshots.latest(for: "bob@example.com") == nil)
+    #expect(flow.quotaOutcome == nil)
 }

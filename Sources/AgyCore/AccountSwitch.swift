@@ -8,6 +8,9 @@ import Observation
 // 3. 用户在目标账号的 Chrome 里打开链接、点"允许"、复制授权码，粘贴回来；
 // 4. 把授权码交给 agy；成功时以 agy 说的邮箱为准，记为当前账号。
 // 每次切换都由用户发起，"允许"也由用户自己点（DESIGN §2）。
+//
+// 添加账号也走这个流程（DESIGN §8：添加账号 = 第一次登录这个号）：不指定目标账号，
+// 登录上哪个号，就把哪个号加进账号表，用户不用手输邮箱。
 
 /// 切换流程用到的外部操作。测试时换成假的。
 public struct SwitchEnvironment: Sendable {
@@ -74,15 +77,26 @@ public final class AccountSwitch {
         case failed(String)
     }
 
-    /// 要切换到的账号
-    public let target: String
+    /// 要切换到的账号；nil = 添加账号（登录上哪个号就加哪个）
+    public let target: String?
     public private(set) var step: Step = .checking
     /// 打开 Chrome 失败时的提示（这时可以用"复制链接"）
     public private(set) var openError: String?
 
-    /// 登录上的不是目标账号（用户在浏览器里选了别的号）
+    /// 登录成功的号是新加进账号表的（添加账号时）；原来就在表里时为 false
+    public private(set) var addedNewAccount = false
+
+    /// 添加账号（没有目标账号）
+    public var isAdding: Bool { target == nil }
+
+    /// 登录添加成功后，正在用 agy CLI 查这个号的额度
+    public private(set) var isQueryingQuota = false
+    /// 登录添加成功后那次查额度的结果；还没查时为 nil
+    public private(set) var quotaOutcome: RefreshOutcome?
+
+    /// 登录上的不是目标账号（用户在浏览器里选了别的号）。添加账号时没有目标，不算
     public var loggedInOtherAccount: Bool {
-        guard case .succeeded(let email) = step else { return false }
+        guard let target, case .succeeded(let email) = step else { return false }
         return AccountList.normalize(email) != target
     }
 
@@ -94,8 +108,8 @@ public final class AccountSwitch {
     /// 用户已经关掉了切换窗口
     @ObservationIgnored private var closed = false
 
-    public init(target: String, dashboard: Dashboard, environment: SwitchEnvironment) {
-        self.target = AccountList.normalize(target)
+    public init(target: String?, dashboard: Dashboard, environment: SwitchEnvironment) {
+        self.target = target.map(AccountList.normalize)
         self.dashboard = dashboard
         self.environment = environment
     }
@@ -134,9 +148,9 @@ public final class AccountSwitch {
         }
     }
 
-    /// 在目标账号的 Chrome profile 里打开登录链接。
+    /// 在目标账号的 Chrome profile 里打开登录链接。添加账号时不知道是哪个 profile，只能复制链接。
     public func openInChrome() async {
-        guard case .waitingForCode(let url) = step else { return }
+        guard let target, case .waitingForCode(let url) = step else { return }
         do {
             try await environment.openInChrome(url, target)
             openError = nil
@@ -153,8 +167,15 @@ public final class AccountSwitch {
         step = .submitting
         do {
             let email = try await session.submit(code: code)
+            addedNewAccount = dashboard.accounts.account(for: email) == nil
             dashboard.recordLogin(email: email)
             finish(.succeeded(email: email))
+            if isAdding {
+                // 登录添加：这个号现在就是当前登录的号，顺便用 agy CLI 查一次额度（用户刚点了添加，不算自动刷新）
+                isQueryingQuota = true
+                quotaOutcome = await dashboard.refresh(email)
+                isQueryingQuota = false
+            }
         } catch {
             finish(.failed(QuotaDisplay.message(for: error)))
         }

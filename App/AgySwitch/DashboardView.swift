@@ -16,9 +16,7 @@ struct DashboardView: View {
             .frame(minWidth: 1_160, minHeight: 360)
             .toolbar { toolbar }
             .sheet(isPresented: $isAddingAccount) {
-                AddAccountSheet(isAdded: { dashboard.accounts.account(for: $0) != nil }) {
-                    dashboard.addAccount(email: $0)
-                }
+                AddAccountSheet(dashboard: dashboard, environment: switchEnvironment)
             }
             .sheet(item: $accountSwitch) { accountSwitch in
                 SwitchSheet(flow: accountSwitch)
@@ -88,7 +86,7 @@ struct DashboardView: View {
         }
         ToolbarItem {
             Button("添加账号", systemImage: "plus") { isAddingAccount = true }
-                .help("添加账号")
+                .help("添加账号：登录添加（会切换登录，用 CLI 查额度），或手动添加（不切换，用网页查额度）")
         }
     }
 
