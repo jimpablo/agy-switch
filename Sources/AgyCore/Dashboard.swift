@@ -47,6 +47,12 @@ public struct RefreshProgress: Equatable, Sendable {
     public let total: Int
 }
 
+/// "刷新全部"两次查询之间的等待：下一个要查的号，和开始查它的时刻。界面在这个号上显示倒计时。
+public struct PendingQuery: Equatable, Sendable {
+    public let email: String
+    public let startsAt: Date
+}
+
 /// 时间、等待、间隔都可以替换：测试里时间固定、不真的等。
 public struct DashboardEnvironment: Sendable {
     public var now: @Sendable () -> Date
@@ -78,6 +84,8 @@ public final class Dashboard {
     public private(set) var accounts = AccountList()
     public private(set) var snapshots = SnapshotList()
     public private(set) var refreshAllProgress: RefreshProgress?
+    /// 刷新全部时，正在等间隔的下一个号；不在等待时为 nil
+    public private(set) var pendingQuery: PendingQuery?
     /// 正在刷新（单个或全部）。此时其他刷新按钮和切换按钮应该禁用
     public private(set) var isRefreshing = false
     /// 正在切换账号。此时刷新按钮应该禁用
@@ -176,6 +184,7 @@ public final class Dashboard {
         defer {
             isRefreshing = false
             refreshAllProgress = nil
+            pendingQuery = nil
             // 取消后，还在排队的恢复成普通状态
             for email in emails where statuses[email] == .waiting {
                 statuses[email] = .idle
@@ -193,7 +202,11 @@ public final class Dashboard {
             if !isRecent(email) {
                 // 只在两次真正的查询之间等待：跳过的号不需要间隔
                 if queriedBefore {
-                    try? await environment.sleep(environment.spacing())
+                    let spacing = environment.spacing()
+                    pendingQuery = PendingQuery(email: email,
+                                                startsAt: environment.now().addingTimeInterval(Self.seconds(spacing)))
+                    try? await environment.sleep(spacing)
+                    pendingQuery = nil
                     if cancelRequested { break }
                 }
                 await refreshOne(email)
@@ -203,6 +216,12 @@ public final class Dashboard {
             }
             refreshAllProgress = RefreshProgress(done: index + 1, total: emails.count)
         }
+    }
+
+    /// Duration 换算成秒（Date 的加减用秒）
+    private static func seconds(_ duration: Duration) -> TimeInterval {
+        let (seconds, attoseconds) = duration.components
+        return TimeInterval(seconds) + TimeInterval(attoseconds) / 1e18
     }
 
     /// 取消刷新全部：查完当前这个号就停下。

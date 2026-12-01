@@ -90,13 +90,25 @@ struct AccountRow: View {
         }
     }
 
-    /// 查询时间和来源，分两行：上面"6 分钟前"，下面"网页"或"agy CLI"
+    /// 查询时间和来源，分两行：上面"6 分钟前"，下面"网页"或"agy CLI"。
+    /// 刷新全部时，下一个要查的号上面一行换成倒计时"3 秒后查询"
     private var queryInfo: some View {
         VStack(alignment: .trailing, spacing: 2) {
-            Text(snapshot.map { QuotaDisplay.age(of: $0.fetchedAt, now: now) } ?? "未查询")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
+            if let pending = dashboard.pendingQuery, pending.email == account.email {
+                // 每 0.2 秒重新算一次剩几秒（向上取整：还剩 2.3 秒显示 3 秒）
+                TimelineView(.periodic(from: .now, by: 0.2)) { context in
+                    let left = Int(pending.startsAt.timeIntervalSince(context.date).rounded(.up))
+                    Text(left > 0 ? "\(left) 秒后查询" : "马上查询")
+                        .font(.caption)
+                        .foregroundStyle(Color.accentColor)
+                        .monospacedDigit()
+                }
+            } else {
+                Text(snapshot.map { QuotaDisplay.age(of: $0.fetchedAt, now: now) } ?? "未查询")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
             if let snapshot {
                 Label(QuotaDisplay.source(snapshot.source), systemImage: Self.sourceIcon(snapshot.source))
                     .font(.caption2)
@@ -133,7 +145,7 @@ struct AccountRow: View {
         case .waiting:
             Image(systemName: "clock")
                 .foregroundStyle(.secondary)
-                .help("排队中")
+                .help("排队中：刷新全部按添加顺序一个一个查，两次之间隔 3–5 秒")
         default:
             Button {
                 Task { await dashboard.refresh(account.email) }

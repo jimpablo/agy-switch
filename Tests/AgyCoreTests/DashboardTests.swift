@@ -150,6 +150,33 @@ private actor OutcomeLog {
 
 // MARK: - 刷新全部
 
+/// 等间隔的时候，看一眼看板上"下一个是谁、什么时候开始"。
+@MainActor
+private final class PendingRecorder {
+    weak var dashboard: Dashboard?
+    private(set) var seen: [PendingQuery?] = []
+    func record() { seen.append(dashboard?.pendingQuery) }
+}
+
+/// 两次查询之间等待时，记下下一个号和开始时刻（界面显示倒计时）；等完就清掉。
+@MainActor
+@Test func refreshAllShowsWhoIsNextDuringSpacing() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let emails = ["a@example.com", "b@example.com"]
+    let fetcher = FakeFetcher(Dictionary(uniqueKeysWithValues: emails.map { ($0, fetched($0)) }))
+    let recorder = PendingRecorder()
+    let dashboard = Dashboard(data: data, fetcher: fetcher, environment: DashboardEnvironment(
+        now: { now }, sleep: { _ in await recorder.record() }, spacing: { .milliseconds(3_500) }))
+    recorder.dashboard = dashboard
+    for email in emails { dashboard.addAccount(email: email) }
+
+    await dashboard.refreshAll()
+
+    #expect(recorder.seen == [PendingQuery(email: "b@example.com", startsAt: now.addingTimeInterval(3.5))])
+    #expect(dashboard.pendingQuery == nil)
+}
+
 /// 按添加顺序逐个查；只在两次真正的查询之间等待间隔；1 分钟内查过的跳过。
 @MainActor
 @Test func refreshAllGoesOneByOneWithSpacing() async throws {
