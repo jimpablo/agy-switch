@@ -17,10 +17,10 @@ private func window(_ status: QuotaWindow.Status, _ fraction: Double?, usedSome:
 private let remainingCases: [(QuotaWindow.Status, Double?, Bool, String, QuotaDisplay.Style)] = [
     (.available, 0.56, true, "56%", .normal),
     (.available, 1.0, false, "100%", .normal),        // 满额，还没用过
-    (.available, 1.0, true, ">99%", .normal),         // 用过一点，四舍五入成了 100%
-    (.available, 0.0, true, "<1%", .low),             // 说明文字说没用完，只是四舍五入成了 0%
-    (.available, 0.004, true, "<1%", .low),           // 本地 agy 的精确小数
-    (.available, 0.996, true, ">99%", .normal),
+    (.available, 1.0, true, "100%", .normal),         // 用过一点，网页也显示 100%：和网页一致
+    (.available, 0.0, true, "0%", .low),              // 说明文字说没用完，网页显示 0%：和网页一致
+    (.available, 0.004, true, "0%", .low),            // 本地 agy 的精确小数，同样四舍五入
+    (.available, 0.996, true, "100%", .normal),
     (.available, 0.15, true, "15%", .low),            // 不到 20%：橙色
     (.available, 0.2, true, "20%", .normal),
     (.exhausted, 0.0, true, "已用完", .exhausted),

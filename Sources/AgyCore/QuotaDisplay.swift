@@ -25,6 +25,8 @@ public enum QuotaDisplay {
     static let lowThreshold = 0.2
 
     /// 剩余额度怎么显示。是否用完看说明文字（status），不看数字：页面上的百分比是四舍五入的。
+    /// 数字和官方网页一样，只显示四舍五入后的整数（用户决定，2026-12-01）：网页显示 100% 我们也显示 100%，
+    /// 不再用 ">99%" / "<1%"。"已经用过一点"由旁边的恢复倒计时体现。本地 agy 给的是精确小数，同样四舍五入，两种来源一致。
     public static func remaining(_ window: QuotaWindow) -> Remaining {
         switch window.status {
         case .exhausted:
@@ -36,15 +38,7 @@ public enum QuotaDisplay {
                 return Remaining(text: "—", style: .normal, bar: nil)
             }
             let percent = Int((fraction * 100).rounded())
-            let text: String
-            if percent == 0 {
-                text = "<1%"     // 还没用完，只是四舍五入成了 0%
-            } else if percent == 100 && window.reset != nil {
-                text = ">99%"    // 用过一点（有恢复时间），四舍五入成了 100%
-            } else {
-                text = "\(percent)%"
-            }
-            return Remaining(text: text, style: fraction < lowThreshold ? .low : .normal, bar: fraction)
+            return Remaining(text: "\(percent)%", style: fraction < lowThreshold ? .low : .normal, bar: fraction)
         }
     }
 
