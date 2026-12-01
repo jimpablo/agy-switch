@@ -63,11 +63,11 @@ public enum QuotaDisplay {
         return "<1m"
     }
 
-    /// 额度是从哪里查的
+    /// 额度是从哪里查的：官方网页，或者本地的 agy 命令行
     public static func source(_ source: QuotaSnapshot.Source) -> String {
         switch source {
         case .web: "网页"
-        case .agyCLI: "本地 agy"
+        case .agyCLI: "agy CLI"
         }
     }
 

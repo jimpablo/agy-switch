@@ -116,6 +116,6 @@ func showsQueryAge(secondsAgo: TimeInterval, text: String) {
 
 @Test func namesQuotaSource() {
     #expect(QuotaDisplay.source(.web) == "网页")
-    #expect(QuotaDisplay.source(.agyCLI) == "本地 agy")
+    #expect(QuotaDisplay.source(.agyCLI) == "agy CLI")
     #expect(QuotaDisplay.message(for: AgyStatusError.notLoggedIn) == "agy 没有登录。")
 }

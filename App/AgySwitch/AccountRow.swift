@@ -82,18 +82,37 @@ struct AccountRow: View {
 
     private var trailing: some View {
         HStack(spacing: 10) {
-            Text(snapshot.map { QuotaDisplay.age(of: $0.fetchedAt, now: now) } ?? "未查询")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .frame(width: 72, alignment: .trailing)
-                .help(snapshot.map {
-                    "查询于 \($0.fetchedAt.formatted(date: .abbreviated, time: .shortened))（来自\(QuotaDisplay.source($0.source))）"
-                } ?? "")
+            queryInfo
             refreshControl
                 .frame(width: 20)
             switchButton
             menu
+        }
+    }
+
+    /// 查询时间和来源，分两行：上面"6 分钟前"，下面"网页"或"agy CLI"
+    private var queryInfo: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            Text(snapshot.map { QuotaDisplay.age(of: $0.fetchedAt, now: now) } ?? "未查询")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+            if let snapshot {
+                Label(QuotaDisplay.source(snapshot.source), systemImage: Self.sourceIcon(snapshot.source))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 80, alignment: .trailing)
+        .help(snapshot.map {
+            "查询于 \($0.fetchedAt.formatted(date: .abbreviated, time: .shortened))，来源：\(QuotaDisplay.source($0.source))"
+        } ?? "")
+    }
+
+    private static func sourceIcon(_ source: QuotaSnapshot.Source) -> String {
+        switch source {
+        case .web: "globe"
+        case .agyCLI: "terminal"
         }
     }
 

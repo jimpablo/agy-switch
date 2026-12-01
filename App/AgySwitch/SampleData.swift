@@ -15,7 +15,8 @@ enum SampleData {
             Account(email: "dave@example.com", tier: .ultra5x),
         ]))
         try? data.snapshots.save(SnapshotList([
-            snapshot("alice@example.com", fetchedMinutesAgo: 5, tier: .ultra20x, now: now,
+            // alice 是当前登录的号：额度来自 agy CLI
+            snapshot("alice@example.com", fetchedMinutesAgo: 5, tier: .ultra20x, source: .agyCLI, now: now,
                      gemini: (window(.weekly, 0.82, resetIn: 3 * day + 4 * hour, now: now),
                               window(.fiveHour, 1.0, now: now)),
                      claude: (window(.weekly, 0.56, resetIn: 2 * day + 7 * hour, now: now),
@@ -30,6 +31,7 @@ enum SampleData {
                      claude: (window(.weekly, 0.996, resetIn: 6 * day, now: now),
                               window(.fiveHour, 1.0, now: now))),
         ]))
+        try? data.current.save(CurrentAccount(email: "alice@example.com", since: now.addingTimeInterval(-3_600)))
         let dashboard = Dashboard(data: data, fetcher: SampleFetcher())
         try? dashboard.load()
         return dashboard
@@ -51,11 +53,14 @@ enum SampleData {
                     reset: resetIn.map { ResetTime(date: now.addingTimeInterval($0), precision: .approximate) })
     }
 
-    private static func snapshot(_ email: String, fetchedMinutesAgo: Double, tier: Tier, now: Date,
+    private static func snapshot(_ email: String, fetchedMinutesAgo: Double, tier: Tier,
+                                 source: QuotaSnapshot.Source = .web, now: Date,
                                  gemini: (QuotaWindow, QuotaWindow),
                                  claude: (QuotaWindow, QuotaWindow)) -> QuotaSnapshot {
-        QuotaSnapshot(email: email, fetchedAt: now.addingTimeInterval(-fetchedMinutesAgo * 60), source: .web,
-                      plan: "Google AI Ultra", detectedTier: tier, groups: [
+        // agy CLI 不给套餐文字，也认不出等级
+        QuotaSnapshot(email: email, fetchedAt: now.addingTimeInterval(-fetchedMinutesAgo * 60), source: source,
+                      plan: source == .web ? "Google AI Ultra" : nil,
+                      detectedTier: source == .web ? tier : nil, groups: [
                           QuotaGroup(name: "Gemini Models", windows: [gemini.0, gemini.1]),
                           QuotaGroup(name: "Claude and GPT models", windows: [claude.0, claude.1]),
                       ])
