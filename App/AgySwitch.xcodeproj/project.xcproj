@@ -7,7 +7,6 @@
   "localizations": {
     "development": "zh-Hans",
     "supported": [
-      "zh-Hans",
       "Base",
     ],
   },
