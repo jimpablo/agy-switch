@@ -9,15 +9,19 @@ enum DashboardLayout {
     static let handleWidth: CGFloat = 12
     static let accountWidth: CGFloat = 250
     /// 4 条额度平分剩下的宽度，最窄这么宽
-    static let quotaMinWidth: CGFloat = 150
-    /// 右边：查询时间、刷新、切换、更多
-    static let queryWidth: CGFloat = 84
+    static let quotaMinWidth: CGFloat = 140
+    /// 进度条最长这么长，和下面"剩余 100% ⏱ 5d23h"一行差不多宽。
+    /// 窗口变宽时只是列间距变大，进度条不跟着拉长
+    static let quotaBarMaxWidth: CGFloat = 132
+    /// 右边：查询时间、刷新、复制、切换、更多
+    static let queryWidth: CGFloat = 76
     static let refreshWidth: CGFloat = 22
-    static let switchWidth: CGFloat = 64
+    static let copyWidth: CGFloat = 22
+    static let switchWidth: CGFloat = 60
     static let menuWidth: CGFloat = 26
-    static let trailingSpacing: CGFloat = 10
+    static let trailingSpacing: CGFloat = 8
     static var trailingWidth: CGFloat {
-        queryWidth + refreshWidth + switchWidth + menuWidth + trailingSpacing * 3
+        queryWidth + refreshWidth + copyWidth + switchWidth + menuWidth + trailingSpacing * 4
     }
 }
 
@@ -56,6 +60,10 @@ struct AccountRow: View {
     @State private var isConfirmingRemoval = false
     /// 别的行正被拖到这一行上方
     @State private var isDropTarget = false
+    /// 刚点了复制：图标短暂变成对勾
+    @State private var didCopy = false
+    /// 把对勾变回复制图标的定时任务；连点时取消上一个，重新计时
+    @State private var copyFeedback: Task<Void, Never>?
 
     private var snapshot: QuotaSnapshot? { dashboard.snapshots.latest(for: account.email) }
     private var status: RowStatus { dashboard.status(of: account.email) }
@@ -122,7 +130,7 @@ struct AccountRow: View {
         VStack(alignment: .leading, spacing: 5) {
             // 只有邮箱和失败原因能直接选中复制。
             // 每个数字都能选中时，滚动明显变卡（macOS 上能选中的文字背后是一个较重的系统文本控件，二十几行就是两百多个）。
-            // 数字要复制时，用右键"复制额度"一次复制整行
+            // 数字要复制时，用行右边的复制按钮（或右键"复制额度"）一次复制整行
             Text(account.email)
                 .font(.body.weight(.medium))
                 .lineLimit(1)
@@ -155,6 +163,8 @@ struct AccountRow: View {
                 .frame(width: DashboardLayout.queryWidth, alignment: .trailing)
             refreshControl
                 .frame(width: DashboardLayout.refreshWidth)
+            copyButton
+                .frame(width: DashboardLayout.copyWidth)
             switchButton
                 .frame(width: DashboardLayout.switchWidth)
             menu
@@ -238,6 +248,40 @@ struct AccountRow: View {
         }
     }
 
+    /// 复制这个号的额度摘要（和右键菜单的"复制额度"一样）。
+    /// 复制后图标变成绿色对勾，1.5 秒后变回来，让人知道已经复制了
+    private var copyButton: some View {
+        Button {
+            copyQuota()
+        } label: {
+            // 复制图标不指定颜色，和旁边的刷新按钮保持一致；复制后淡入一个绿色对勾
+            ZStack {
+                Image(systemName: "doc.on.doc")
+                    .opacity(didCopy ? 0 : 1)
+                Image(systemName: "checkmark")
+                    .foregroundStyle(.green)
+                    .opacity(didCopy ? 1 : 0)
+            }
+            .animation(.smooth(duration: 0.2), value: didCopy)
+        }
+        .buttonStyle(.borderless)
+        .disabled(snapshot == nil)
+        // 只有图标的按钮，给"旁白"等辅助功能一个明确的名字（不写的话系统会念成"拷贝"）
+        .accessibilityLabel(didCopy ? "已复制" : "复制额度")
+        .help(snapshot == nil ? "还没查过，没有额度可复制" : "复制额度：邮箱、等级、4 项额度和查询时间")
+    }
+
+    private func copyQuota() {
+        copy(QuotaDisplay.summary(of: account, snapshot: snapshot, now: Date()))
+        didCopy = true
+        copyFeedback?.cancel()
+        copyFeedback = Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            didCopy = false
+        }
+    }
+
     private var menu: some View {
         Menu {
             actions
@@ -266,10 +310,10 @@ struct AccountRow: View {
         Button("移到最后面", systemImage: "arrow.down.to.line") { move(to: dashboard.accounts.accounts.count) }
             .disabled(position == dashboard.accounts.accounts.count - 1)
         Divider()
-        Button("复制邮箱", systemImage: "doc.on.doc") { copy(account.email) }
-        Button("复制额度", systemImage: "list.bullet.clipboard") {
-            copy(QuotaDisplay.summary(of: account, snapshot: snapshot, now: Date()))
-        }
+        Button("复制邮箱", systemImage: "at") { copy(account.email) }
+        // 和行里的复制按钮同一个图标、同一个动作
+        Button("复制额度", systemImage: "doc.on.doc") { copyQuota() }
+            .disabled(snapshot == nil)
         Divider()
         Picker("会员等级", selection: tierBinding) {
             Text("5x").tag(Tier?.some(.ultra5x))
@@ -365,6 +409,7 @@ struct QuotaCell: View {
             if let window {
                 let remaining = QuotaDisplay.remaining(window)
                 QuotaBar(fraction: remaining.bar, color: Self.barColor(remaining.style))
+                    .frame(maxWidth: DashboardLayout.quotaBarMaxWidth)
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     let text = text(for: window, remaining: remaining)
                     Text(text)
@@ -387,6 +432,7 @@ struct QuotaCell: View {
                 }
             } else {
                 QuotaBar(fraction: nil, color: .secondary)
+                    .frame(maxWidth: DashboardLayout.quotaBarMaxWidth)
                 Text("—").foregroundStyle(.secondary)
             }
         }
