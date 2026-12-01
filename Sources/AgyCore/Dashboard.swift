@@ -7,7 +7,9 @@ import Observation
 // 刷新规则（DESIGN §4 频率保护）：
 // - 同一时间只查一个号；
 // - 同一个号 1 分钟内重复点，直接用上次的结果；
-// - 刷新全部：按添加顺序逐个查，两次查询之间随机等 3–5 秒，绝不并行（用户决定：尽可能安全）。
+// - 刷新全部：按添加顺序逐个查，两次查询之间随机等 3–5 秒，绝不并行（用户决定：尽可能安全）；
+// - 刷新和切换账号互斥：查额度的流程按"新出现的标签页"认自己的标签页，
+//   切换时用户正在 Chrome 里登录，两件事同时做可能认错、甚至关掉登录用的标签页。
 
 /// 查一个账号额度的接口。真实实现是网页查询（WebQuotaProbe）；测试时用假的。
 public protocol QuotaFetching: Sendable {
@@ -73,8 +75,12 @@ public final class Dashboard {
     public private(set) var accounts = AccountList()
     public private(set) var snapshots = SnapshotList()
     public private(set) var refreshAllProgress: RefreshProgress?
-    /// 正在刷新（单个或全部）。此时其他刷新按钮应该禁用
+    /// 正在刷新（单个或全部）。此时其他刷新按钮和切换按钮应该禁用
     public private(set) var isRefreshing = false
+    /// 正在切换账号。此时刷新按钮应该禁用
+    public private(set) var isSwitching = false
+    /// 当前登录的账号；还没通过本工具登录过时为 nil
+    public private(set) var current: CurrentAccount?
     /// 存盘失败时的提示
     public private(set) var storageError: String?
     private var statuses: [String: RowStatus] = [:]
@@ -100,17 +106,23 @@ public final class Dashboard {
     public func load() throws {
         accounts = try data.accounts.load() ?? AccountList()
         snapshots = try data.snapshots.load() ?? SnapshotList()
+        current = try data.current.load()
     }
 
     public func status(of email: String) -> RowStatus {
         statuses[AccountList.normalize(email)] ?? .idle
     }
 
+    /// 这个号是不是当前登录的号
+    public func isCurrent(_ email: String) -> Bool {
+        current?.email == AccountList.normalize(email)
+    }
+
     // MARK: - 刷新
 
     @discardableResult
     public func refresh(_ email: String) async -> RefreshOutcome {
-        guard !isRefreshing else { return .busy }
+        guard !isRefreshing, !isSwitching else { return .busy }
         isRefreshing = true
         defer { isRefreshing = false }
         return await refreshOne(email)
@@ -118,7 +130,7 @@ public final class Dashboard {
 
     /// 刷新全部：按添加顺序逐个查。
     public func refreshAll() async {
-        guard !isRefreshing else { return }
+        guard !isRefreshing, !isSwitching else { return }
         isRefreshing = true
         cancelRequested = false
         let emails = accounts.accounts.map(\.email)
@@ -187,9 +199,32 @@ public final class Dashboard {
         return environment.now().timeIntervalSince(last.fetchedAt) < Self.cooldown
     }
 
+    // MARK: - 切换账号
+
+    /// 开始切换。正在刷新、或者已经有一个切换在进行时，返回 false。
+    /// 拿到之后必须调用 endSwitch() 交还。
+    public func beginSwitch() -> Bool {
+        guard !isRefreshing, !isSwitching else { return false }
+        isSwitching = true
+        return true
+    }
+
+    public func endSwitch() {
+        isSwitching = false
+    }
+
+    /// 登录成功（agy 输出了 `Logged in as <邮箱>.`）：记为当前账号。
+    /// 账号表里没有这个邮箱时加进去（DESIGN §8.1 第 7 步：添加账号 = 第一次登录这个号）。
+    public func recordLogin(email: String) {
+        let email = AccountList.normalize(email)
+        accounts.add(email: email)
+        current = CurrentAccount(email: email, since: environment.now())
+        save()
+    }
+
     // MARK: - 账号
 
-    /// 添加账号（以后由第一次登录成功时调用，DESIGN §8）。
+    /// 手动添加账号（临时入口；登录成功时会自动添加，见 recordLogin）。
     public func addAccount(email: String) {
         if accounts.add(email: email) {
             save()
@@ -212,6 +247,9 @@ public final class Dashboard {
         do {
             try data.accounts.save(accounts)
             try data.snapshots.save(snapshots)
+            if let current {
+                try data.current.save(current)
+            }
             storageError = nil
         } catch {
             storageError = "保存失败：\(error.localizedDescription)"

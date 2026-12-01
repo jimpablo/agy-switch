@@ -104,6 +104,8 @@ v1 只做两件事：
 - 技术：cua-driver 每读一次就让旧 token 失效，并行读取会互相干扰，标签页关不掉；"打开后正好多出一个标签页"的认法也不成立；同时开二十个页面就要好几 GB 内存。
 - 代价不大：20 个号约 4 分钟，在后台进行，每查完一个号那一行就更新。
 
+**刷新和切换账号互斥**：查额度的流程靠"新出现的标签页"认出自己的标签页，切换时用户正在 Chrome 里登录，两件事同时做可能认错、甚至关掉登录用的标签页。所以切换窗口开着时不能刷新，刷新进行中也不能开始切换。
+
 v1 不做自动刷新。以后可以在设置里加一个开关："当前登录的号定时自动刷新"（本地 agy，不消耗额度）。
 
 ## 5. 架构
@@ -251,6 +253,14 @@ App/AgySwitch.xcodeproj   窗口 App（看板），依赖本地包 AgyCore
 
 - v1 的切换流程不包含登出。以后如果需要"登出"按钮，用 ACP 协议的 `logout` 方法：启动 `agy acp`，先发 `initialize`，再发 `{"method":"logout","params":{}}`，返回 `{}` 即成功。这比操控交互界面输入 `/logout` 更稳定（两者都已实测，都会立即清除凭据）。
 
+**实现（2026-11-30）**：
+
+- `AgyLogin` 启动 `agy acp --login` 并一直开着，`AccountSwitch` 管整个流程；每行的"切换"按钮打开切换窗口。
+- 第 1 步检测到 Antigravity.app 或 `agy` 进程（`pgrep -x agy`）在运行时，只提供"重新检测 / 取消"，不提供"仍然继续"：开着的程序可能继续用旧账号，甚至把旧账号的登录写回去。
+- 授权码输入框不显示内容（SecureField），交给 agy 后立即清空。
+- 关掉切换窗口 = 取消：关闭 agy 的标准输入，agy 输出 `login cancelled` 后退出。
+- 当前账号存在 `current.json`；第一次通过本工具切换之前，看板上没有"当前"标记。
+
 ### 8.2 登录流程 · 自动模式（以后做，设置里的开关）
 
 - 自动在目标 profile 打开登录链接（与查额度同一机制，已实测可用；只适用于已登记的账号）。
@@ -274,7 +284,7 @@ App/AgySwitch.xcodeproj   窗口 App（看板），依赖本地包 AgyCore
 2. 页面文字解析器 + 单元测试（用实测内容脱敏后的样例）✅
 3. 用 `cua-driver call` 实现 WebQuotaProbe ✅（全局锁、冷却时间放到第 4 步，由 App 负责）
 4. 窗口 App（Xcode 工程）：账号看板 ← 进行中（工程已建好，下一步做界面）
-5. 切换流程
+5. 切换流程 ← 进行中（AgyCore 部分已完成，界面待做）
 6. （可选）用 Swift 自己实现页面读取，替换 cua-driver
 
 ~~`agyq` 命令行 + SKILL.md~~：已取消（见第 7 节）。
@@ -353,6 +363,7 @@ App/AgySwitch.xcodeproj   窗口 App（看板），依赖本地包 AgyCore
 - `agy acp --login`：打印官方链接（`prompt=consent`，回调地址 `https://antigravity.google/oauth-callback`），然后从标准输入读授权码；收到 EOF 时输出 "login cancelled"。
 - 在目标 profile 打开链接 → 用户点"允许" → 回调页有"复制授权码"按钮 → 粘贴回终端 → 输出 `Logged in as <邮箱>.`，凭据写入。
 - 登录后打开 Antigravity.app，设置页显示同一邮箱：CLI 与 App 共用登录。
+- 输出格式（2026-11-30 用 EOF 取消一次实测，退出码 1，登录不变）：标准输出先是 `Open this link in a browser to log in with Google:`，空一行后是缩进两格的链接，再空一行是 `Then paste the authorization code, or the full URL of the page you land on, and press Enter:`，然后等输入。标准错误为空。
 - 坑：对外展示链接时把参数替换成 "…" 做了脱敏，这个假链接被点开后 Google 返回 400。App 只能展示当前这一轮的真实链接。
 
 ### 覆盖登录与登出实测（2026-11-30）

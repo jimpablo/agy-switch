@@ -44,10 +44,15 @@ xcodebuild -project App/AgySwitch.xcodeproj -scheme AgySwitch build   # the app
   - `CommandRunner` / `ProcessRunner`, `CuaDriverClient`: run `cua-driver call …`.
   - `WebQuotaProbe` (+ `QuotaBrowser` protocol, `ChromeBrowser`): the open → read → close flow, tested against a simulated Chrome.
 - `Storage.swift`: `AccountList` and `SnapshotList` are plain values; `JSONFile` saves them atomically to `~/Library/Application Support/AgySwitch/` (`AppData`).
-- `Dashboard` (`@MainActor @Observable` view model): accounts, snapshots, per-row status, refresh rules.
+- `Dashboard` (`@MainActor @Observable` view model): accounts, snapshots, current account, per-row status, refresh rules.
   - Refresh-all is strictly sequential, in adding order (user decision, DESIGN §4). Never parallelize it.
+  - Refresh and switch are mutually exclusive (`beginSwitch` / `endSwitch`), because the quota probe identifies its tab as "the new tab".
 - `QuotaDisplay`: pure display formatting (remaining text, countdown, age, error messages). No sorting (user decision): accounts are shown in adding order.
-- Still planned: the dashboard UI in the app, then `AgyUsageProbe` and the switch flow.
+- Switch flow:
+  - `AgyLogin`: keeps `agy acp --login` running and parses its output. Tests use a fake `agy` shell script.
+  - `AccountSwitch` (`@MainActor @Observable`): check conflicting apps → start login → submit code → `Dashboard.recordLogin`.
+  - The current account is stored in `current.json`. There is no other detection (DESIGN §8.3).
+- Still planned: the dashboard UI in the app, then `AgyUsageProbe`.
 
 ### Quota sources
 

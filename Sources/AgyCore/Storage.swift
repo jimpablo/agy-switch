@@ -164,4 +164,21 @@ public struct AppData: Sendable {
     public var snapshots: JSONFile<SnapshotList> {
         JSONFile(url: directory.appendingPathComponent("snapshots.json"))
     }
+
+    public var current: JSONFile<CurrentAccount> {
+        JSONFile(url: directory.appendingPathComponent("current.json"))
+    }
+}
+
+/// 当前登录的账号：最后一次通过本工具成功登录的号（DESIGN §8.3）。
+/// 所有切换都在本工具里进行，所以不需要另外检测 agy 登录的是谁。
+public struct CurrentAccount: Codable, Equatable, Sendable {
+    public let email: String
+    /// 什么时候登录的
+    public let since: Date
+
+    public init(email: String, since: Date) {
+        self.email = email
+        self.since = since
+    }
 }

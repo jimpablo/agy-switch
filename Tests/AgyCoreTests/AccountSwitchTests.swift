@@ -1,0 +1,184 @@
+import Foundation
+import Testing
+@testable import AgyCore
+
+// 切换账号流程的测试（DESIGN §8.1）：检查冲突的程序 → 启动登录 → 提交授权码 → 记为当前账号。
+
+private let now = Date(timeIntervalSince1970: 1_796_000_000)
+private let loginURL = URL(string: "https://accounts.google.com/o/oauth2/auth?client_id=test")!
+
+/// 假的登录进程：submit 返回事先定好的结果，并记下发生了什么。
+private actor FakeSession: LoginSession {
+    nonisolated let url = loginURL
+    private let result: Result<String, LoginError>
+    private(set) var submitCount = 0
+    private(set) var cancelled = false
+
+    init(_ result: Result<String, LoginError>) {
+        self.result = result
+    }
+
+    func submit(code: String) async throws -> String {
+        submitCount += 1
+        return try result.get()
+    }
+
+    func cancel() async {
+        cancelled = true
+    }
+}
+
+/// 假的外部环境：哪些程序在运行、启动了几次登录、在哪个 profile 打开了什么。
+private actor FakeWorld {
+    var running: [String] = []
+    private(set) var loginsStarted = 0
+    private(set) var opened: [String] = []
+
+    func setRunning(_ names: [String]) { running = names }
+    func startLogin() { loginsStarted += 1 }
+    func open(_ url: URL, _ email: String) { opened.append("\(email) \(url.absoluteString)") }
+}
+
+@MainActor
+private func makeSwitch(to target: String, session: FakeSession, world: FakeWorld,
+                        dashboard: Dashboard) -> AccountSwitch {
+    AccountSwitch(target: target, dashboard: dashboard, environment: SwitchEnvironment(
+        runningApps: { await world.running },
+        startLogin: {
+            await world.startLogin()
+            return session
+        },
+        openInChrome: { url, email in await world.open(url, email) }))
+}
+
+@MainActor
+private func makeDashboard() -> (Dashboard, AppData) {
+    let data = AppData(directory: FileManager.default.temporaryDirectory
+        .appendingPathComponent("AgySwitchTests-\(UUID().uuidString)"))
+    let dashboard = Dashboard(data: data, fetcher: NoFetcher(),
+                              environment: DashboardEnvironment(now: { now }))
+    dashboard.addAccount(email: "alice@example.com")
+    dashboard.addAccount(email: "bob@example.com")
+    return (dashboard, data)
+}
+
+private struct NoFetcher: QuotaFetching {
+    func fetch(email: String) async throws -> WebQuotaResult { throw WebQuotaError.tabNotFound }
+}
+
+// MARK: - 测试
+
+@MainActor
+@Test func switchLogsInAndMarksCurrent() async throws {
+    let (dashboard, data) = makeDashboard()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let session = FakeSession(.success("bob@example.com"))
+    let world = FakeWorld()
+    let flow = makeSwitch(to: "bob@example.com", session: session, world: world, dashboard: dashboard)
+
+    await flow.start()
+    #expect(flow.step == .waitingForCode(loginURL))
+    #expect(dashboard.isSwitching)   // 切换期间不能刷新
+
+    await flow.openInChrome()
+    #expect(await world.opened == ["bob@example.com \(loginURL.absoluteString)"])   // 在目标账号的 profile 里打开
+
+    await flow.submit(code: "code")
+    #expect(flow.step == .succeeded(email: "bob@example.com"))
+    #expect(!flow.loggedInOtherAccount)
+    #expect(dashboard.isCurrent("bob@example.com"))
+    #expect(!dashboard.isSwitching)
+}
+
+/// 用户在浏览器里选了别的号：以 agy 说的为准，并提示"登录的不是目标账号"。
+@MainActor
+@Test func loggingInAnotherAccountIsFlagged() async throws {
+    let (dashboard, data) = makeDashboard()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let flow = makeSwitch(to: "bob@example.com", session: FakeSession(.success("alice@example.com")),
+                          world: FakeWorld(), dashboard: dashboard)
+
+    await flow.start()
+    await flow.submit(code: "code")
+
+    #expect(flow.loggedInOtherAccount)
+    #expect(dashboard.isCurrent("alice@example.com"))
+}
+
+/// 授权码错误：原来的当前账号不变，可以重试（重试会重新启动登录，拿到新链接）。
+@MainActor
+@Test func failedLoginKeepsCurrentAccount() async throws {
+    let (dashboard, data) = makeDashboard()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    dashboard.recordLogin(email: "alice@example.com")
+    let world = FakeWorld()
+    let flow = makeSwitch(to: "bob@example.com", session: FakeSession(.failure(.failed("token exchange failed"))),
+                          world: world, dashboard: dashboard)
+
+    await flow.start()
+    await flow.submit(code: "wrong")
+
+    guard case .failed(let message) = flow.step else {
+        Issue.record("应该是失败状态，实际是 \(flow.step)")
+        return
+    }
+    #expect(message.contains("token exchange failed"))
+    #expect(dashboard.isCurrent("alice@example.com"))
+    #expect(!dashboard.isSwitching)
+
+    await flow.start()   // 重试
+    #expect(await world.loginsStarted == 2)
+}
+
+/// Antigravity.app 或 agy 在运行：先请用户关掉，不启动登录。关掉后重新检测就能继续。
+@MainActor
+@Test func runningAppsBlockTheSwitch() async throws {
+    let (dashboard, data) = makeDashboard()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let world = FakeWorld()
+    await world.setRunning(["Antigravity"])
+    let flow = makeSwitch(to: "bob@example.com", session: FakeSession(.success("bob@example.com")),
+                          world: world, dashboard: dashboard)
+
+    await flow.start()
+    #expect(flow.step == .appsRunning(["Antigravity"]))
+    #expect(await world.loginsStarted == 0)
+    #expect(!dashboard.isSwitching)
+
+    await world.setRunning([])
+    await flow.start()
+    #expect(flow.step == .waitingForCode(loginURL))
+}
+
+/// 正在刷新额度（或已经有一个切换）时不能开始。
+@MainActor
+@Test func busyDashboardBlocksTheSwitch() async throws {
+    let (dashboard, data) = makeDashboard()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let world = FakeWorld()
+    let flow = makeSwitch(to: "bob@example.com", session: FakeSession(.success("bob@example.com")),
+                          world: world, dashboard: dashboard)
+    #expect(dashboard.beginSwitch())
+
+    await flow.start()
+
+    #expect(flow.step == .busy)
+    #expect(await world.loginsStarted == 0)
+}
+
+/// 取消：交给登录进程取消，交还"切换中"的锁。
+@MainActor
+@Test func cancelEndsTheLogin() async throws {
+    let (dashboard, data) = makeDashboard()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let session = FakeSession(.success("bob@example.com"))
+    let flow = makeSwitch(to: "bob@example.com", session: session, world: FakeWorld(), dashboard: dashboard)
+    await flow.start()
+
+    await flow.cancel()
+
+    #expect(await session.cancelled)
+    #expect(await session.submitCount == 0)
+    #expect(!dashboard.isSwitching)
+    #expect(dashboard.current == nil)
+}

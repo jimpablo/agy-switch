@@ -112,6 +112,14 @@ public enum QuotaDisplay {
             return "cua-driver 返回了无法识别的内容。"
         case CommandError.timedOut:
             return "操作超时，请稍后重试。"
+        case LoginError.agyNotFound:
+            return "没有找到 agy 命令行（~/.local/bin/agy）。"
+        case LoginError.noLoginURL:
+            return "agy 没有给出登录链接，请重试。"
+        case LoginError.failed(let reason):
+            return "登录失败：\(reason)\n原来的登录保持不变，可以重试。"
+        case LoginError.cancelled:
+            return "这次登录已经取消。"
         default:
             return "查询失败：\(error.localizedDescription)"
         }

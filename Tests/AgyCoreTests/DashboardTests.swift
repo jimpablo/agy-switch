@@ -220,6 +220,77 @@ private actor ProgressLog {
     }
 }
 
+// MARK: - 当前账号和切换
+
+/// 登录成功：记为当前账号并存盘（DESIGN §8.3：当前账号 = 最后一次通过本工具登录的号）。
+@MainActor
+@Test func recordLoginMarksCurrentAccount() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let dashboard = makeDashboard(FakeFetcher([:]), data: data, emails: ["alice@example.com", "bob@example.com"])
+
+    dashboard.recordLogin(email: "Bob@Example.com")
+
+    #expect(dashboard.current == CurrentAccount(email: "bob@example.com", since: now))
+    #expect(dashboard.isCurrent("bob@example.com"))
+    #expect(!dashboard.isCurrent("alice@example.com"))
+    #expect(try data.current.load() == dashboard.current)
+    #expect(dashboard.accounts.accounts.count == 2)
+}
+
+/// 登录上的是账号表里没有的邮箱：加进账号表（DESIGN §8.1 第 7 步）。
+@MainActor
+@Test func recordLoginAddsNewAccount() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let dashboard = makeDashboard(FakeFetcher([:]), data: data, emails: ["alice@example.com"])
+
+    dashboard.recordLogin(email: "carol@example.com")
+
+    #expect(dashboard.accounts.accounts.map(\.email) == ["alice@example.com", "carol@example.com"])
+    #expect(dashboard.isCurrent("carol@example.com"))
+}
+
+/// 切换进行中不能刷新：查额度的流程认新标签页，可能把登录用的标签页当成自己的。
+@MainActor
+@Test func refreshWaitsForSwitchToFinish() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let fetcher = FakeFetcher(["alice@example.com": fetched("alice@example.com")])
+    let dashboard = makeDashboard(fetcher, data: data, emails: ["alice@example.com"])
+
+    #expect(dashboard.beginSwitch())
+    #expect(!dashboard.beginSwitch())   // 同一时间只有一个切换
+    let outcome = await dashboard.refresh("alice@example.com")
+    await dashboard.refreshAll()
+    dashboard.endSwitch()
+
+    #expect(outcome == .busy)
+    #expect(await fetcher.calls.isEmpty)
+    #expect(await dashboard.refresh("alice@example.com") == .fetched)
+}
+
+/// 刷新进行中不能开始切换。
+@MainActor
+@Test func switchWaitsForRefreshToFinish() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let fetcher = FakeFetcher(["alice@example.com": fetched("alice@example.com")])
+    let dashboard = makeDashboard(fetcher, data: data, emails: ["alice@example.com"])
+    let attempts = SwitchLog()
+    await fetcher.setOnFetch { _ in await attempts.add(await dashboard.beginSwitch()) }
+
+    await dashboard.refresh("alice@example.com")
+
+    #expect(await attempts.items == [false])
+    #expect(!dashboard.isSwitching)
+}
+
+private actor SwitchLog {
+    private(set) var items: [Bool] = []
+    func add(_ started: Bool) { items.append(started) }
+}
+
 // MARK: - 账号和存盘
 
 @MainActor
@@ -229,12 +300,14 @@ private actor ProgressLog {
     let fetcher = FakeFetcher(["alice@example.com": fetched("alice@example.com")])
     let first = makeDashboard(fetcher, data: data, emails: ["alice@example.com"])
     await first.refresh("alice@example.com")
+    first.recordLogin(email: "alice@example.com")
 
     let second = Dashboard(data: data, fetcher: fetcher)
     try second.load()
 
     #expect(second.accounts == first.accounts)
     #expect(second.snapshots == first.snapshots)
+    #expect(second.current == first.current)
 }
 
 @MainActor
