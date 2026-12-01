@@ -119,6 +119,7 @@ AgySwitch.app   菜单栏界面（第 4 步再建）
   "fetchedAt": "2026-11-30T00:58:00Z",
   "source": "web",
   "plan": "Google AI Ultra",
+  "detectedTier": "ultra5x",
   "groups": [
     {
       "name": "Gemini Models",
@@ -143,7 +144,7 @@ AgySwitch.app   菜单栏界面（第 4 步再建）
 }
 ```
 
-来自本地 agy 的快照格式相同，只是 `source` 为 `"agyCLI"`，比例保留原始小数（如 `0.8554853200912476`），`reset.precision` 为 `"exact"`。
+来自本地 agy 的快照格式相同，只是 `source` 为 `"agyCLI"`，比例保留原始小数（如 `0.8554853200912476`），`reset.precision` 为 `"exact"`，并且没有 `plan` 和 `detectedTier`（`/usage` 不返回套餐文字）。
 
 约定：
 

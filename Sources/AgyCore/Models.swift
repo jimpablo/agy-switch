@@ -115,13 +115,18 @@ public struct QuotaSnapshot: Codable, Sendable, Equatable {
     public let source: Source
     /// 页面显示的套餐名，例如 "Google AI Ultra"。
     public let plan: String?
+    /// 由页面套餐说明识别出的等级；认不出、或者来自本地 agy（没有套餐文字）时为 nil。
+    /// 账号表里的等级以用户为准，两者不一致时界面提示（DESIGN §6.2）。
+    public let detectedTier: Tier?
     public let groups: [QuotaGroup]
 
-    public init(email: String, fetchedAt: Date, source: Source, plan: String?, groups: [QuotaGroup]) {
+    public init(email: String, fetchedAt: Date, source: Source, plan: String?,
+                detectedTier: Tier? = nil, groups: [QuotaGroup]) {
         self.email = email
         self.fetchedAt = fetchedAt
         self.source = source
         self.plan = plan
+        self.detectedTier = detectedTier
         self.groups = groups
     }
 }

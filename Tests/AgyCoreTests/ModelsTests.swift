@@ -11,6 +11,7 @@ private let webSnapshot = QuotaSnapshot(
     fetchedAt: Date(timeIntervalSince1970: 1_796_000_000),
     source: .web,
     plan: "Google AI Ultra",
+    detectedTier: .ultra5x,
     groups: [
         QuotaGroup(name: "Gemini Models", windows: [
             // 用了一部分：有比例，有说明文字，有推算的恢复时间
