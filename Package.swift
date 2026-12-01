@@ -18,6 +18,11 @@ let package = Package(
     targets: [
         .target(name: "AgyCore"),
         .executableTarget(name: "agyq", dependencies: ["AgyCore"]),
-        .testTarget(name: "AgyCoreTests", dependencies: ["AgyCore"]),
+        .testTarget(
+            name: "AgyCoreTests",
+            dependencies: ["AgyCore"],
+            // 把 Fixtures 文件夹原样复制进测试包，测试里用 Bundle.module 读取
+            resources: [.copy("Fixtures")]
+        ),
     ]
 )

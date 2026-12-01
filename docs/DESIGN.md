@@ -236,9 +236,9 @@ agyq quota --all --json
 
 ## 9. 开发路线
 
-1. 项目骨架、数据模型、设计文档 ← 当前
-2. 页面文字解析器 + 单元测试（用实测内容脱敏后的样例）
-3. 用 `cua-driver call` 实现 WebQuotaProbe
+1. 项目骨架、数据模型、设计文档 ✅
+2. 页面文字解析器 + 单元测试（用实测内容脱敏后的样例）✅
+3. 用 `cua-driver call` 实现 WebQuotaProbe ← 下一步
 4. 菜单栏 App（Xcode 工程）
 5. `agyq` 命令行 + SKILL.md
 6. 切换流程

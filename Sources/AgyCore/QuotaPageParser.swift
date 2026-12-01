@@ -1,0 +1,239 @@
+import Foundation
+
+// 额度页解析器：把网页内容区的元素列表变成结构化的额度数据。
+// 纯函数，不碰浏览器，所以可以完全用 Fixtures 里的样例来测试。
+//
+// 原则：只认识实测见过的英文写法。遇到认不出的内容就报错，绝不猜测——
+// 猜错的额度比没有额度更糟，因为用户会据此决定用哪个号。
+
+/// 网页内容区（AXWebArea）里的一个元素：无障碍角色 + 显示的文字。
+public struct PageElement: Codable, Sendable, Equatable {
+    public let role: String
+    public let text: String
+
+    public init(role: String, text: String) {
+        self.role = role
+        self.text = text
+    }
+}
+
+/// 从额度页解析出来的内容。账号邮箱由调用方和预期的邮箱核对。
+public struct QuotaPage: Sendable, Equatable {
+    /// 页面上显示的账号邮箱；找不到时为 nil。
+    public let accountEmail: String?
+    /// 套餐名，例如 "Google AI Ultra"。
+    public let plan: String?
+    /// 由套餐说明文字识别出的等级；认不出时为 nil。
+    public let detectedTier: Tier?
+    public let groups: [QuotaGroup]
+}
+
+/// 页面不是预期的样子。宁可明确报错，也不猜测。
+public enum QuotaPageError: Error, Equatable, Sendable {
+    /// 找不到额度面板（"Models & Usage"）：设置面板没有打开。
+    case settingsPanelNotOpen
+    /// 面板打开了，但页面显示 "No quota information available."。
+    case noQuotaInformation
+    /// 面板打开了，但认不出额度行：页面可能改版了，或者不是英文。
+    case unrecognizedLayout
+}
+
+public enum QuotaPageParser {
+    /// 两个模型分组的标题，按页面上的顺序。
+    static let groupNames = ["Gemini Models", "Claude and GPT models"]
+
+    /// 每个分组里的两行额度，按页面上的顺序。
+    static let rows: [(label: String, kind: QuotaWindowKind)] = [
+        ("Weekly Limit Remaining", .weekly),
+        ("Five Hour Limit Remaining", .fiveHour),
+    ]
+
+    /// 解析额度页。`fetchedAt` 用来把 "fully refresh in 2 days, 1 hour" 推算成具体时间。
+    public static func parse(_ elements: [PageElement], fetchedAt: Date) throws -> QuotaPage {
+        // 1. 以额度面板的标题为锚点。内容区有时还带着背景内容（侧边栏、输入框），
+        //    所以不能按固定位置取，只能先找到这个标题。
+        guard let anchor = elements.firstIndex(where: {
+            $0.role == "AXHeading" && $0.text.hasPrefix("Models & Usage")
+        }) else {
+            throw QuotaPageError.settingsPanelNotOpen
+        }
+        // 标题之后才是额度面板的内容。转成 Array，下标从 0 重新开始，后面好处理。
+        let panel = Array(elements[(anchor + 1)...])
+
+        if panel.contains(where: { $0.text.hasPrefix("No quota information") }) {
+            throw QuotaPageError.noQuotaInformation
+        }
+
+        // 2. 依次解析各部分。任何一个分组认不出，整页都报错。
+        let (plan, tier) = planAndTier(in: panel)
+        let groups = try groupNames.map { try group(named: $0, in: panel, fetchedAt: fetchedAt) }
+
+        return QuotaPage(
+            accountEmail: accountEmail(in: elements, before: anchor),
+            plan: plan,
+            detectedTier: tier,
+            groups: groups
+        )
+    }
+
+    // MARK: - 账号和套餐
+
+    /// 账号按钮在额度面板标题的前面，文字形如 "Alice Example Alice Example alice@example.com"。
+    /// 只在设置面板里找：从锚点往前，遇到上一个标题（"Settings"）就停，
+    /// 这样不会误取背景内容（例如对话标题）里出现的邮箱。
+    private static func accountEmail(in elements: [PageElement], before anchor: Int) -> String? {
+        for element in elements[..<anchor].reversed() {
+            if element.role == "AXHeading" { break }
+            if element.role == "AXButton",
+               let lastWord = element.text.split(separator: " ").last,
+               looksLikeEmail(lastWord) {
+                return String(lastWord)
+            }
+        }
+        return nil
+    }
+
+    private static func looksLikeEmail(_ text: Substring) -> Bool {
+        let parts = text.split(separator: "@", omittingEmptySubsequences: false)
+        return parts.count == 2 && !parts[0].isEmpty && parts[1].contains(".")
+    }
+
+    /// "Your plan:" 后面依次是套餐名和套餐说明。等级由套餐说明判断（实测所有号全部正确）：
+    /// - 20x："You are subscribed to the best Google AI plan."
+    /// - 5x： "You can upgrade to a higher Google AI Ultra plan to receive the highest rate limits."
+    private static func planAndTier(in panel: [PageElement]) -> (plan: String?, tier: Tier?) {
+        guard let label = panel.firstIndex(where: { $0.text == "Your plan:" }),
+              label + 1 < panel.count else {
+            return (nil, nil)
+        }
+        let plan = panel[label + 1].text
+        let description = label + 2 < panel.count ? panel[label + 2].text : ""
+
+        guard plan == "Google AI Ultra" else { return (plan, nil) }
+        if description.hasPrefix("You are subscribed to the best Google AI plan") {
+            return (plan, .ultra20x)
+        }
+        if description.hasPrefix("You can upgrade to a higher Google AI Ultra plan") {
+            return (plan, .ultra5x)
+        }
+        return (plan, nil)
+    }
+
+    // MARK: - 额度分组
+
+    /// 一个分组的结构：标题，然后是周额度和 5 小时额度两行。
+    /// 每一行：行标题 → 说明文字（可选）→ 百分比（可选）。
+    private static func group(named name: String, in panel: [PageElement], fetchedAt: Date) throws -> QuotaGroup {
+        guard let heading = panel.firstIndex(where: { $0.role == "AXHeading" && $0.text == name }) else {
+            throw QuotaPageError.unrecognizedLayout
+        }
+
+        var index = heading + 1   // 当前读到的位置
+        var windows: [QuotaWindow] = []
+
+        for row in rows {
+            // 行标题必须紧跟在后面，而且顺序固定
+            guard index < panel.count, panel[index].text == row.label else {
+                throw QuotaPageError.unrecognizedLayout
+            }
+            index += 1
+
+            // 说明文字：下一个普通文字，既不是百分比，也不是下一行的行标题
+            var detail: String?
+            if index < panel.count,
+               panel[index].role == "AXStaticText",
+               percentage(from: panel[index].text) == nil,
+               !rows.contains(where: { $0.label == panel[index].text }) {
+                detail = panel[index].text
+                index += 1
+            }
+
+            // 百分比
+            var fraction: Double?
+            if index < panel.count, let value = percentage(from: panel[index].text) {
+                fraction = value
+                index += 1
+            }
+
+            windows.append(try window(kind: row.kind, fraction: fraction, detail: detail, fetchedAt: fetchedAt))
+        }
+        return QuotaGroup(name: name, windows: windows)
+    }
+
+    /// 根据说明文字判断状态、推算恢复时间。只认识实测见过的写法。
+    private static func window(kind: QuotaWindowKind, fraction: Double?, detail: String?,
+                               fetchedAt: Date) throws -> QuotaWindow {
+        // 没有说明文字：满额、还没用过。这时必须有百分比。
+        guard let detail else {
+            guard let fraction else { throw QuotaPageError.unrecognizedLayout }
+            return QuotaWindow(kind: kind, remainingFraction: fraction, status: .available,
+                               detail: nil, reset: nil)
+        }
+
+        // 注意判断顺序：这句也以 "You have hit your" 开头，所以要排在"用完"前面。
+        if detail.hasPrefix("You have hit your weekly limit, the 5-hour limit does not currently apply") {
+            // 句子里的时间说的是周额度什么时候恢复，不是 5 小时额度，所以不推算恢复时间。
+            return QuotaWindow(kind: kind, remainingFraction: fraction, status: .notApplicable,
+                               detail: detail, reset: nil)
+        }
+
+        let status: QuotaWindow.Status
+        if detail.hasPrefix("You have hit your") {
+            status = .exhausted
+        } else if detail.hasPrefix("You have used some of your") {
+            status = .available
+        } else {
+            throw QuotaPageError.unrecognizedLayout
+        }
+
+        // 有说明文字就必须能取出恢复时间，否则说明写法变了
+        guard let text = refreshText(in: detail), let seconds = duration(from: text) else {
+            throw QuotaPageError.unrecognizedLayout
+        }
+        let reset = ResetTime(date: fetchedAt.addingTimeInterval(seconds), precision: .approximate)
+        return QuotaWindow(kind: kind, remainingFraction: fraction, status: status,
+                           detail: detail, reset: reset)
+    }
+
+    // MARK: - 文字小工具
+
+    /// "8%" → 0.08；不是百分比时返回 nil。
+    static func percentage(from text: String) -> Double? {
+        // wholeMatch：整段文字必须完全符合，"8% left" 这种不算
+        guard let match = text.wholeMatch(of: /(\d{1,3})%/),
+              let value = Int(match.1), value <= 100 else {
+            return nil
+        }
+        return Double(value) / 100
+    }
+
+    /// 取出说明文字里的相对时间：
+    /// "…it will fully refresh in 2 days, 1 hour." → "2 days, 1 hour"
+    /// "…it refreshes in 1 day, 1 hour. If on a supported…" → "1 day, 1 hour"
+    static func refreshText(in detail: String) -> String? {
+        // ([^.]+)：一直取到下一个句号为止
+        guard let match = detail.firstMatch(of: /refresh(?:es)? in ([^.]+)\./) else { return nil }
+        return String(match.1)
+    }
+
+    /// 把 "2 days, 14 hours" 这样的相对时间换算成秒数；认不出时返回 nil。
+    static func duration(from text: String) -> TimeInterval? {
+        let parts = text.split(separator: ", ")
+        guard !parts.isEmpty else { return nil }
+
+        var seconds = 0
+        for part in parts {
+            // 每一段是 "数字 单位"，单位可以是单数或复数（s?）
+            guard let match = part.wholeMatch(of: /(\d+) (day|hour|minute)s?/),
+                  let value = Int(match.1) else {
+                return nil
+            }
+            switch match.2 {
+            case "day": seconds += value * 86_400
+            case "hour": seconds += value * 3_600
+            default: seconds += value * 60
+            }
+        }
+        return TimeInterval(seconds)
+    }
+}
