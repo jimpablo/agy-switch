@@ -25,7 +25,7 @@ xcodebuild -project App/AgySwitch.xcodeproj -scheme AgySwitch build   # the app
 scripts/package.sh                           # release DMG (universal, ad-hoc signed) in dist/
 ```
 
-Releases are DMGs on GitHub Releases (no Homebrew yet, DESIGN §9). The app is version 0.1.0, bundle ID `io.github.jimpablo.AgySwitch`, deployment target macOS 26 (only run on 27.2). There is no Apple Developer Program membership, so builds are ad-hoc signed and not notarized; the README explains how users open the app the first time.
+Releases are DMGs on GitHub Releases (no Homebrew yet, DESIGN §9). The version is `MARKETING_VERSION` and the build number `CURRENT_PROJECT_VERSION` in the project; bump both for every release (SemVer: fix → patch, feat → minor). Bundle ID `io.github.jimpablo.AgySwitch`, deployment target macOS 26 (only run on 27.2). There is no Apple Developer Program membership, so builds are ad-hoc signed and not notarized; the README explains how users open the app the first time.
 
 ## Architecture
 
