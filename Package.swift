@@ -9,7 +9,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     // products：这个包"对外提供"什么。
     products: [
-        // 一个库：核心逻辑，以后的窗口 App 会依赖它。
+        // 一个库：核心逻辑，窗口 App（App/AgySwitch.xcodeproj）依赖它。
         .library(name: "AgyCore", targets: ["AgyCore"]),
     ],
     // targets：真正的代码单元，每个对应 Sources/ 或 Tests/ 下的一个文件夹。

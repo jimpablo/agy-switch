@@ -39,7 +39,7 @@ private func temporaryDirectory() -> URL {
     #expect(list.accounts.map(\.email) == ["alice@example.com", "carol@example.com"])
 }
 
-/// 等级方案 A（DESIGN §6.2）：没有等级时用识别出的等级补上；用户设过的不覆盖，只提示不一致。
+/// 等级的规则（DESIGN §6.2）：没有等级时用识别出的等级补上；用户设过的不覆盖，只提示不一致。
 @Test func fillsTierOnlyWhenNotSet() {
     var list = AccountList()
     list.add(email: "alice@example.com")
