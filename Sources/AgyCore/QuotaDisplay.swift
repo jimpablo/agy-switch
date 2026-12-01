@@ -118,6 +118,39 @@ public enum QuotaDisplay {
         Column(group: "Claude and GPT models", kind: .fiveHour),
     ]
 
+    // MARK: - 复制
+
+    /// 一个号的额度摘要（右键菜单"复制额度"）。例如：
+    ///
+    ///     alice@example.com · 20x
+    ///     Gemini weekly 剩余 82%，3d3h 后恢复
+    ///     Gemini 5h 剩余 100%
+    ///     …
+    ///     查询于 2026年12月1日 17:38（网页）
+    public static func summary(of account: Account, snapshot: QuotaSnapshot?, now: Date) -> String {
+        var lines = ["\(account.email) · \(tier(account.tier))"]
+        guard let snapshot else {
+            lines.append("未查询")
+            return lines.joined(separator: "\n")
+        }
+        for column in columns {
+            guard let window = column.window(in: snapshot) else {
+                lines.append("\(column.label) —")
+                continue
+            }
+            let remaining = remaining(window)
+            var line = column.label + " "
+                + (window.status == .available && window.remainingFraction != nil ? "剩余 " : "") + remaining.text
+            if let reset = window.reset {
+                line += "，\(countdown(to: reset.date, now: now)) 后恢复"
+            }
+            lines.append(line)
+        }
+        let time = snapshot.fetchedAt.formatted(date: .abbreviated, time: .shortened)
+        lines.append("查询于 \(time)（\(source(snapshot.source))）")
+        return lines.joined(separator: "\n")
+    }
+
     // MARK: - 失败原因
 
     /// 查询失败时，给用户看的原因和下一步。

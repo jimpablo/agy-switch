@@ -119,3 +119,33 @@ func showsQueryAge(secondsAgo: TimeInterval, text: String) {
     #expect(QuotaDisplay.source(.agyCLI) == "agy CLI")
     #expect(QuotaDisplay.message(for: AgyStatusError.notLoggedIn) == "agy 没有登录。")
 }
+
+// MARK: - 复制
+
+/// 右键"复制额度"：一个号一段文字，4 条额度按看板的顺序。
+@Test func summarizesAnAccount() {
+    let weekly = QuotaWindow(kind: .weekly, remainingFraction: 0.82, status: .available, detail: nil,
+                             reset: ResetTime(date: now.addingTimeInterval(3 * 86_400 + 3 * 3_600 + 60), precision: .approximate))
+    let fiveHour = QuotaWindow(kind: .fiveHour, remainingFraction: 1, status: .available, detail: nil, reset: nil)
+    let exhausted = QuotaWindow(kind: .weekly, remainingFraction: 0, status: .exhausted, detail: nil,
+                                reset: ResetTime(date: now.addingTimeInterval(2 * 3_600 + 11 * 60 + 30), precision: .exact))
+    let notApplicable = QuotaWindow(kind: .fiveHour, remainingFraction: nil, status: .notApplicable, detail: nil, reset: nil)
+    let snapshot = QuotaSnapshot(email: "alice@example.com", fetchedAt: now, source: .web, plan: "Google AI Ultra",
+                                 groups: [QuotaGroup(name: "Gemini Models", windows: [weekly, fiveHour]),
+                                          QuotaGroup(name: "Claude and GPT models", windows: [exhausted, notApplicable])])
+    let account = Account(email: "alice@example.com", tier: .ultra20x)
+
+    let lines = QuotaDisplay.summary(of: account, snapshot: snapshot, now: now).split(separator: "\n")
+
+    #expect(lines[0] == "alice@example.com · 20x")
+    #expect(lines[1] == "Gemini weekly 剩余 82%，3d3h 后恢复")
+    #expect(lines[2] == "Gemini 5h 剩余 100%")
+    #expect(lines[3] == "Claude/GPT weekly 已用完，2h11m 后恢复")
+    #expect(lines[4] == "Claude/GPT 5h 暂不适用")
+    #expect(lines[5].hasPrefix("查询于 ") && lines[5].hasSuffix("（网页）"))
+}
+
+@Test func summarizesAnAccountNeverQueried() {
+    let text = QuotaDisplay.summary(of: Account(email: "bob@example.com"), snapshot: nil, now: now)
+    #expect(text == "bob@example.com · 等级未知\n未查询")
+}
