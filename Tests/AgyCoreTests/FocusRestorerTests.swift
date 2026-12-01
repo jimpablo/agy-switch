@@ -128,6 +128,19 @@ private func restorer(_ desktop: FakeDesktop) -> FocusRestorer {
     ])
 }
 
+/// open -b 失败（系统里找不到这个 bundleID 的 App）：改用 cua-driver 按 pid 切回。
+@Test func fallsBackToCuaDriverWhenOpenFails() async {
+    let runner = FakeRunner([CommandResult(exitCode: 1, stdout: Data(), stderr: "Unable to find application")])
+    let cuaDriver = CuaDriverClient(executable: "/x/cua-driver", runner: runner)
+
+    await FocusRestorer.activate(FrontApp(pid: 300, bundleID: "com.example.moved"), runner: runner, cuaDriver: cuaDriver)
+
+    #expect(await runner.calls == [
+        ["/usr/bin/open", "-b", "com.example.moved"],
+        ["/x/cua-driver", "call", "bring_to_front", #"{"pid":300}"#],
+    ])
+}
+
 // MARK: - 用 lsappinfo 查前台程序
 
 private func ok(_ text: String) -> CommandResult {

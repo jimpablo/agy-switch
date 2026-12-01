@@ -1,6 +1,6 @@
 import Foundation
 
-// 查额度时不打扰用户（DESIGN §4 "后台查询"）。
+// 查额度时不打扰用户（DESIGN §4.2）。
 // `open -g` 本应在后台打开，但 Chrome 收到网址后会自己切到前台（2026-11-30 实测，约 7 秒）。
 // 做法：打开前记下最前面的程序，打开后盯一会儿；一旦 Chrome 抢到前台，就把焦点还回去。
 
@@ -91,12 +91,15 @@ extension FocusRestorer {
     /// - 首选 `open -b <bundleID>`：由系统切换，约 40 毫秒（2026-11-30 实测）。
     ///   普通程序自己调用 NSRunningApplication.activate 不行：macOS 14 起，只有当前前台程序
     ///   主动让出，别的程序才能被激活。
-    /// - 没有 bundleID 时退回 cua-driver 的 bring_to_front：也能切回，但它要核对窗口，约 0.5–1.6 秒。
+    /// - 没有 bundleID、或者 `open -b` 失败时，退回 cua-driver 的 bring_to_front：按 pid 切回，
+    ///   但它要核对窗口，约 0.5–1.6 秒。
+    ///   `open -b` 会失败的情况：系统里已经找不到这个 bundleID 对应的 App。比如程序还在运行，
+    ///   但它的 App 文件被换成了另一个 bundleID 的新版本（2026-12-01 实测：改 Bundle ID 后重新编译）。
     static func activate(_ app: FrontApp, runner: any CommandRunner, cuaDriver: CuaDriverClient) async {
-        if let bundleID = app.bundleID {
-            _ = try? await runner.run("/usr/bin/open", ["-b", bundleID])
-        } else {
-            try? await cuaDriver.bringToFront(pid: app.pid)
+        if let bundleID = app.bundleID,
+           let result = try? await runner.run("/usr/bin/open", ["-b", bundleID]), result.exitCode == 0 {
+            return
         }
+        try? await cuaDriver.bringToFront(pid: app.pid)
     }
 }

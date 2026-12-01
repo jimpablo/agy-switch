@@ -45,7 +45,7 @@ xcodebuild -project App/AgySwitch.xcodeproj -scheme AgySwitch build   # the app
   - `ChromeWindowState`: cua-driver elements → tabs + web content.
   - `CommandRunner` / `ProcessRunner`, `CuaDriverClient`: run `cua-driver call …`.
   - `WebQuotaProbe` (+ `QuotaBrowser` protocol, `ChromeBrowser`): the open → read → close flow, tested against a simulated Chrome.
-  - `FocusRestorer`: Chrome comes to the front despite `open -g`. Before `open`, record the frontmost app (`lsappinfo`); when Chrome takes over, switch back with `open -b <bundleID>` (DESIGN §4, §10).
+  - `FocusRestorer`: Chrome comes to the front despite `open -g`. Before `open`, record the frontmost app (`lsappinfo`); when Chrome takes over, switch back with `open -b <bundleID>`, or with cua-driver `bring_to_front` by pid if that fails (DESIGN §4.2, §10.2). `open -b` fails when the running app's bundle on disk was replaced by one with another bundle ID, so don't rebuild the user's Debug app into the same DerivedData path while their instance runs.
 - `Storage.swift`: `AccountList` and `SnapshotList` are plain values; `JSONFile` saves them atomically to `~/Library/Application Support/AgySwitch/` (`AppData`).
 - Local agy: `AgyStatus` (statusLine JSON → email + `QuotaSnapshot`, pure) and `AgyStatusProbe` (runs agy in a pty, see "Quota sources").
 - `Dashboard` (`@MainActor @Observable` view model): accounts, snapshots, current account, per-row status, refresh rules.
