@@ -79,6 +79,8 @@ v1 只做两件事：
 
 - statusLine 是官方功能（文档：https://antigravity.google/docs/cli/statusline/）。agy 交互模式启动时，把状态 JSON 通过 stdin 交给 statusLine 命令，其中有 `email` 和 `quota`。
 - `--settings` 临时指定 statusLine，只对这一次启动生效、不保存，用户自己的 statusLine 配置不受影响。
+- `--log-file` 把这次启动的运行日志写进本工具的临时文件夹，用完一起删掉（用户决定，2026-12-01）。不加的话，agy 每次启动都在 `~/.gemini/antigravity-cli/log/` 留一个 `cli-*.log`，越积越多。
+- 不会留下会话记录：只启动、不发消息，agy 不生成会话（2026-12-01 实测，`agy conversations list` 前后条数相同）。
 - 邮箱和额度在同一份数据里，额度一定记到 agy 实际登录的号上。`agy -p "/usage" --output-format json` 不给邮箱，只能假设"当前账号"没变，而且要 8–11 秒。
 - `quota` 的格式：`{"gemini-weekly": {"remaining_fraction": 0.955, "reset_time": "…", "reset_in_seconds": 601291}, …}`，四个编号 `gemini-weekly`、`gemini-5h`、`3p-weekly`、`3p-5h`，可能带 `disabled`。
 - 还没用过的额度：`remaining_fraction: 1`，`reset_time` 为 `1970-01-01T00:00:00Z`，表示"没有恢复时间"，不能当真实时间使用。

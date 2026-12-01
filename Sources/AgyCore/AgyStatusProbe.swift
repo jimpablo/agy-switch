@@ -3,6 +3,9 @@ import Foundation
 
 // 在一个虚拟终端（pty）里以交互模式启动 agy，临时挂一个 statusLine 命令，把状态 JSON 存进临时文件。
 // - `--settings` 只对这一次启动生效、不保存，用户自己的 statusLine 配置不受影响。
+// - `--log-file`（agy 官方参数）：这次启动的运行日志写进我们的临时文件夹，用完和它一起删掉，
+//   不在 agy 自己的日志目录（~/.gemini/antigravity-cli/log/）里越积越多（用户决定，2026-12-01）。
+//   只启动、不发消息，不会生成会话记录（实测：前后都是同样多条）。
 // - 不需要在终端里输入任何东西：拿到数据后结束 agy（等它正常退出，约 4 秒）。
 // - `-p` 模式不会调用 statusLine（2026-11-30 实测），所以必须是交互模式，而交互模式要求 stdin/stdout 是终端。
 
@@ -31,12 +34,13 @@ public struct AgyStatusProbe: AgyStatusReading {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let statusFile = folder.appendingPathComponent("status.json")
+        let logFile = folder.appendingPathComponent("agy.log")
 
         var environment = ProcessInfo.processInfo.environment
         environment[Self.fileVariable] = statusFile.path
         environment["TERM"] = "xterm-256color"   // 从 Finder 打开的 App 没有 TERM
         let terminal = try PseudoTerminalProcess.launch(
-            executable: executable, arguments: ["--settings", Self.settings],
+            executable: executable, arguments: ["--settings", Self.settings, "--log-file", logFile.path],
             environment: environment, directory: folder)
 
         // 不论结果如何，都要结束 agy 再返回

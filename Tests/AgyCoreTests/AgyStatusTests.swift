@@ -101,7 +101,7 @@ private func fakeAgy(in folder: URL, _ body: String) throws -> String {
     let script = folder.appendingPathComponent("agy")
     try """
         #!/bin/sh
-        [ "$1" = "--settings" ] || exit 2
+        [ "$1" = "--settings" ] && [ "$3" = "--log-file" ] || exit 2
         [ -t 0 ] && [ -t 1 ] || exit 3
         echo $$ > '\(folder.path)/pid'
         \(body)

@@ -93,6 +93,8 @@ open -g -na "Google Chrome" --args --profile-email=<email> \
 
 **Current account only: agy's official statusLine** (DESIGN §3, §10).
 - `-p` mode never calls statusLine. So start agy in interactive mode inside a pty, with `--settings '{"statusLine":{…}}'` (this session only; never saved).
+  - Also pass `--log-file` pointing into the probe's temp folder, which is deleted afterwards. This keeps a `cli-*.log` from piling up in agy's own log folder.
+  - Starting agy without sending a message creates no conversation record.
 - The statusLine command writes its stdin JSON to the file named by `$AGYSWITCH_STATUS_FILE`. The JSON has `email` (after about 0.5 s) and `quota` (after about 4 s).
   - Buckets: `gemini-weekly`, `gemini-5h`, `3p-weekly`, `3p-5h`, each with `remaining_fraction`, `reset_time`, and an optional `disabled`.
   - `reset_time` of `1970-01-01T00:00:00Z` means "no reset time".
