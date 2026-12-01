@@ -1,0 +1,238 @@
+[
+  {
+    "role": "AXGroup",
+    "text": "Sidebar"
+  },
+  {
+    "role": "AXLink",
+    "text": "New Conversation"
+  },
+  {
+    "role": "AXLink",
+    "text": "Customizations"
+  },
+  {
+    "role": "AXButton",
+    "text": "Remote Control"
+  },
+  {
+    "role": "AXHeading",
+    "text": "Projects"
+  },
+  {
+    "role": "AXButton",
+    "text": "Projects"
+  },
+  {
+    "role": "AXPopUpButton",
+    "text": "Display Options"
+  },
+  {
+    "role": "AXButton",
+    "text": "Create New Project"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "No conversations yet"
+  },
+  {
+    "role": "AXButton",
+    "text": "Settings"
+  },
+  {
+    "role": "AXComboBox",
+    "text": "Remote Conversations"
+  },
+  {
+    "role": "AXLink",
+    "text": "Download Desktop App"
+  },
+  {
+    "role": "AXHeading",
+    "text": "Welcome back, Bob. Where should we pick up?"
+  },
+  {
+    "role": "AXGroup",
+    "text": "Announcements and tips"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Model quota reached"
+  },
+  {
+    "role": "AXButton",
+    "text": "Dismiss"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Your plan's baseline quota will refresh on 12/3/2026, 3:49:44 PM."
+  },
+  {
+    "role": "AXButton",
+    "text": "Select another model"
+  },
+  {
+    "role": "AXButton",
+    "text": "Upgrade"
+  },
+  {
+    "role": "AXPopUpButton",
+    "text": "Select project, current: No Project"
+  },
+  {
+    "role": "AXTextArea",
+    "text": "Message input"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Ask anything, @ to mention, / for actions"
+  },
+  {
+    "role": "AXPopUpButton",
+    "text": "Add context"
+  },
+  {
+    "role": "AXPopUpButton",
+    "text": "Select model, current: Gemini 4 Neon High"
+  },
+  {
+    "role": "AXPopUpButton",
+    "text": "Agent permissions preset selector, current: Turbo"
+  },
+  {
+    "role": "AXButton",
+    "text": "Send message"
+  },
+  {
+    "role": "AXImage",
+    "text": ""
+  },
+  {
+    "role": "AXButton",
+    "text": "Toggle Sidebar"
+  },
+  {
+    "role": "AXButton",
+    "text": "Send feedback"
+  },
+  {
+    "role": "AXGroup",
+    "text": "Notifications"
+  },
+  {
+    "role": "AXGroup",
+    "text": "Settings"
+  },
+  {
+    "role": "AXButton",
+    "text": "Close"
+  },
+  {
+    "role": "AXHeading",
+    "text": "Settings"
+  },
+  {
+    "role": "AXButton",
+    "text": "General"
+  },
+  {
+    "role": "AXButton",
+    "text": "Appearance"
+  },
+  {
+    "role": "AXButton",
+    "text": "Shortcuts"
+  },
+  {
+    "role": "AXButton",
+    "text": "Models"
+  },
+  {
+    "role": "AXButton",
+    "text": "Give Feedback"
+  },
+  {
+    "role": "AXButton",
+    "text": "Bob Example Bob Example bob@example.com"
+  },
+  {
+    "role": "AXHeading",
+    "text": "Models & Usage Refresh quota and credits data"
+  },
+  {
+    "role": "AXButton",
+    "text": "Refresh quota and credits data"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Manage your model quota and credits."
+  },
+  {
+    "role": "AXHeading",
+    "text": "Plan"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Your plan:"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Google AI Ultra"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "You can upgrade to a higher Google AI Ultra plan to receive the highest rate limits."
+  },
+  {
+    "role": "AXLink",
+    "text": "Upgrade"
+  },
+  {
+    "role": "AXHeading",
+    "text": "Gemini Models"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Weekly Limit Remaining"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "You have hit your weekly limit, it refreshes in 2 days, 2 hours. If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier."
+  },
+  {
+    "role": "AXStaticText",
+    "text": "0%"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Five Hour Limit Remaining"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "You have hit your weekly limit, the 5-hour limit does not currently apply. Your weekly limit will fully refresh in 2 days, 2 hours."
+  },
+  {
+    "role": "AXHeading",
+    "text": "Claude and GPT models"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Weekly Limit Remaining"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "You have hit your weekly limit, it refreshes in 1 day, 1 hour. If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier."
+  },
+  {
+    "role": "AXStaticText",
+    "text": "0%"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Five Hour Limit Remaining"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "You have hit your weekly limit, the 5-hour limit does not currently apply. Your weekly limit will fully refresh in 1 day, 1 hour."
+  }
+]

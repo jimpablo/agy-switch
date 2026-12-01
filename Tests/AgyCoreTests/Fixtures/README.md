@@ -1,0 +1,41 @@
+# 测试样例（fixtures）
+
+额度页（`https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Models`）网页内容区的读取结果，
+用作 `QuotaPageParser` 的输入。
+
+## 格式
+
+JSON 数组。每一项是网页内容区（AXWebArea）里的一个元素，保持页面上的先后顺序：
+
+```json
+{ "role": "AXStaticText", "text": "Weekly Limit Remaining" }
+```
+
+- 来自 `cua-driver call get_window_state` 的 **markdown 树**：按缩进只取 AXWebArea 下面那一整块。
+  （`tree_format: "elements"` 会省略中间容器，靠 `depth` 判断范围会把标签栏混进来，不能用。）
+- `role`：无障碍角色（AXHeading、AXStaticText、AXGroup……）；`text`：元素上显示的文字（`= "…"` 的值优先，否则取名称）。
+- markdown 树里标题下面没有重复的 AXStaticText 子元素，还会出现带名字的 AXGroup 容器（如 "Settings"、"Notifications"）。
+- 内容区的范围不固定：有时包含侧边栏、输入框等背景内容，有时只有设置面板。
+
+## 各样例
+
+全部来自 2026-11-30 用 cua-driver 0.69.0 实际读取的页面（脱敏后）：
+
+| 文件 | 等级 | 覆盖的情况 |
+|---|---|---|
+| `quota-page-in-use.json` | 5x | 两组都用了一部分；Claude/GPT 的 5 小时额度满额（没有说明文字）。包含背景内容 |
+| `quota-page-both-exhausted.json` | 5x | 两组的周额度都用完（`0%`），5 小时额度都"暂不适用"（没有百分比）；时间有单数（"1 day, 1 hour"）。页面上方还有 "Model quota reached" 横幅 |
+| `quota-page-20x-rounding.json` | 20x | 20x 的套餐文字；Claude/GPT 周额度显示 `0%` 但说明文字是 "used some"（四舍五入，并未用完）。只有设置面板，没有背景内容 |
+| `quota-page-settings-not-open.json` | 5x | 反例：设置面板没有出现。由 `quota-page-in-use.json` 去掉设置面板那一块得到，即设置面板缺失时读取器拿到的内容。解析器应报"额度面板没有打开"，不能猜测 |
+
+## 脱敏规则
+
+提交前必须替换所有个人信息，并人工检查一遍全部文字：
+
+- 邮箱 → `alice@example.com`、`bob@example.com`、`carol@example.com`
+- 姓名：从账号按钮（"姓名 姓名 邮箱"）中找出页面显示的全名，全文替换全名和名字 →
+  `Alice Example` / `Alice` 等。问候语的写法有多种（"Hey …"、"Welcome back, …"、"Good to see you, …"），
+  不能只靠匹配问候语格式。
+- 替换后扫描：邮箱前缀、全名中的每个词都不能再出现。
+
+页面改版后需要重新采集时，按同样的格式和规则生成新文件。

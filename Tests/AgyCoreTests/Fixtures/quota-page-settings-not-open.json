@@ -1,0 +1,102 @@
+[
+  {
+    "role": "AXGroup",
+    "text": "Sidebar"
+  },
+  {
+    "role": "AXLink",
+    "text": "New Conversation"
+  },
+  {
+    "role": "AXLink",
+    "text": "Customizations"
+  },
+  {
+    "role": "AXButton",
+    "text": "Remote Control"
+  },
+  {
+    "role": "AXHeading",
+    "text": "Projects"
+  },
+  {
+    "role": "AXButton",
+    "text": "Projects"
+  },
+  {
+    "role": "AXPopUpButton",
+    "text": "Display Options"
+  },
+  {
+    "role": "AXButton",
+    "text": "Create New Project"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "No conversations yet"
+  },
+  {
+    "role": "AXButton",
+    "text": "Settings"
+  },
+  {
+    "role": "AXComboBox",
+    "text": "Remote Conversations"
+  },
+  {
+    "role": "AXLink",
+    "text": "Download Desktop App"
+  },
+  {
+    "role": "AXHeading",
+    "text": "Good to see you, Alice. What's next?"
+  },
+  {
+    "role": "AXGroup",
+    "text": "Announcements and tips"
+  },
+  {
+    "role": "AXPopUpButton",
+    "text": "Select project, current: No Project"
+  },
+  {
+    "role": "AXTextArea",
+    "text": "Message input"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Ask anything, @ to mention, / for actions"
+  },
+  {
+    "role": "AXPopUpButton",
+    "text": "Add context"
+  },
+  {
+    "role": "AXPopUpButton",
+    "text": "Select model, current: Gemini 4 Neon High"
+  },
+  {
+    "role": "AXPopUpButton",
+    "text": "Agent permissions preset selector, current: Turbo"
+  },
+  {
+    "role": "AXButton",
+    "text": "Send message"
+  },
+  {
+    "role": "AXImage",
+    "text": ""
+  },
+  {
+    "role": "AXButton",
+    "text": "Toggle Sidebar"
+  },
+  {
+    "role": "AXButton",
+    "text": "Send feedback"
+  },
+  {
+    "role": "AXGroup",
+    "text": "Notifications"
+  }
+]
