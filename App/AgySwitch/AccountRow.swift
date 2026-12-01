@@ -54,6 +54,8 @@ struct AccountRow: View {
     /// 点"切换"时调用：由看板打开切换窗口
     let onSwitch: () -> Void
     @State private var isConfirmingRemoval = false
+    /// 别的行正被拖到这一行上方
+    @State private var isDropTarget = false
 
     private var snapshot: QuotaSnapshot? { dashboard.snapshots.latest(for: account.email) }
     private var status: RowStatus { dashboard.status(of: account.email) }
@@ -64,12 +66,21 @@ struct AccountRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: DashboardLayout.spacing) {
-                // 拖动把手：提示这一行可以拖动调整顺序（从把手或空白处拖都行）
+                // 拖动把手：按住它拖到别的行上松开，就排到那个位置。
+                // 只有把手能拖：行里其他地方的文字要能选中复制，两件事不抢
                 Image(systemName: "line.3.horizontal")
                     .font(.callout)
                     .foregroundStyle(.tertiary)
-                    .frame(width: DashboardLayout.handleWidth)
-                    .help("拖动调整顺序")
+                    .frame(width: DashboardLayout.handleWidth, height: 28)
+                    .contentShape(Rectangle())
+                    .draggable(account.email) {
+                        // 拖动时跟着鼠标的小卡片
+                        Label(account.email, systemImage: "line.3.horizontal")
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    .help("按住拖动，调整顺序")
                 accountInfo
                     .frame(width: DashboardLayout.accountWidth, alignment: .leading)
                 ForEach(QuotaDisplay.columns) { column in
@@ -88,6 +99,19 @@ struct AccountRow: View {
         .padding(.vertical, 8)
         // 数字、倒计时、等级、查询时间、失败原因都能选中复制（用户要求，2026-12-01）
         .textSelection(.enabled)
+        // 接住拖过来的行：放到这一行的位置上
+        .dropDestination(for: String.self) { emails, _ in
+            guard let email = emails.first else { return false }
+            return moveHere(email)
+        } isTargeted: { isDropTarget = $0 }
+        .background {
+            if isDropTarget {
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(Color.accentColor, lineWidth: 2)
+                    .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                    .padding(.horizontal, -8)
+            }
+        }
         // 右键菜单：常用操作都在这里，和右边的"…"菜单一样
         .contextMenu { actions }
         .confirmationDialog("删除 \(account.email)？", isPresented: $isConfirmingRemoval) {
@@ -263,6 +287,18 @@ struct AccountRow: View {
     /// 这个号在看板上是第几行
     private var position: Int? {
         dashboard.accounts.accounts.firstIndex { $0.email == account.email }
+    }
+
+    /// 拖过来的号放到这一行的位置：从上面拖下来就排在这一行后面，从下面拖上来就排在前面。
+    /// 拖进来的不是看板上的号（比如从别的程序拖来一段文字）就不接。
+    private func moveHere(_ email: String) -> Bool {
+        let accounts = dashboard.accounts.accounts
+        guard let from = accounts.firstIndex(where: { $0.email == email }),
+              let to = position, from != to else { return false }
+        withAnimation(.smooth) {
+            dashboard.moveAccounts(fromOffsets: IndexSet(integer: from), toOffset: from < to ? to + 1 : to)
+        }
+        return true
     }
 
     /// destination 和拖动时一样：移动之前的表里，插到第几行前面

@@ -65,7 +65,10 @@ xcodebuild -project App/AgySwitch.xcodeproj -scheme AgySwitch build   # the app
     - Manual email entry doesn't switch. The account is queried through the web, so Chrome needs a profile signed in to that email.
   - `SwitchSheet` and `AddAccountSheet` share `LoginFlowView` and `LoginFlowButtons`.
   - The current account is stored in `current.json`. It is set by a login through this tool, and corrected from agy's statusLine `email` (DESIGN §8.3).
-- App (`App/AgySwitch/`): `DashboardView`, `AccountRow`, `SwitchSheet` (+ `LoginFlowView`), `AddAccountSheet`. `SampleData` (Debug only) serves previews and the `-sampleData` launch argument: fake data, no Chrome, no agy.
+- App (`App/AgySwitch/`): `DashboardView`, `AccountRow`, `SwitchSheet` (+ `LoginFlowView`), `AddAccountSheet`.
+  - The board is a `ScrollView` + `LazyVStack` with a pinned header (`DashboardHeader`), not a `List`, for smooth trackpad scrolling.
+  - Header and rows share column widths via `DashboardLayout`.
+  - Reordering is drag-and-drop from the row's handle (`.draggable` / `.dropDestination`). `SampleData` (Debug only) serves previews and the `-sampleData` launch argument: fake data, no Chrome, no agy.
 
 ### Quota sources
 

@@ -57,20 +57,31 @@ struct DashboardView: View {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 // ScrollViewReader：新加的号在最下面，加完自动滚过去
                 ScrollViewReader { proxy in
-                    List {
-                        Section {
-                            ForEach(accounts) { account in
-                                AccountRow(account: account, dashboard: dashboard, now: context.date) {
-                                    accountSwitch = AccountSwitch(target: account.email, dashboard: dashboard,
-                                                                  environment: switchEnvironment)
+                    // 用 ScrollView + LazyVStack，不用 List（2026-12-01 用户反馈触控板滑动不够顺）：
+                    // List 在 macOS 上边滚边复用、重画行，行里内容多时会卡；这里每行画好后一直保留，滚动只是移动画面
+                    ScrollView {
+                        LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+                            Section {
+                                ForEach(accounts) { account in
+                                    AccountRow(account: account, dashboard: dashboard, now: context.date) {
+                                        accountSwitch = AccountSwitch(target: account.email, dashboard: dashboard,
+                                                                      environment: switchEnvironment)
+                                    }
+                                    .padding(.horizontal, Self.sideInset)
+                                    .background(rowBackground(for: account))
+                                    .id(account.id)
+                                    Divider()
+                                        .padding(.horizontal, Self.sideInset)
                                 }
-                                .listRowBackground(rowBackground(for: account))
+                            } header: {
+                                // 列名只在表头写一次，滚动时固定在上面
+                                VStack(spacing: 0) {
+                                    DashboardHeader()
+                                        .padding(.horizontal, Self.sideInset)
+                                    Divider()
+                                }
+                                .background(.background)
                             }
-                            // 拖动调整顺序，存盘；刷新全部也按这个顺序查（用户要求，2026-12-01：把 20x 放一起）
-                            .onMove { dashboard.moveAccounts(fromOffsets: $0, toOffset: $1) }
-                        } header: {
-                            // 列名只在表头写一次，滚动时固定在上面
-                            DashboardHeader()
                         }
                     }
                     .onChange(of: accounts.count) { oldCount, newCount in
@@ -85,12 +96,15 @@ struct DashboardView: View {
     /// 每一行的底色：
     /// - 正在查的那一行淡黄色：刷新全部时一眼看出查到哪了（用户要求，2026-12-01）；
     /// - 当前登录的号淡蓝色。正在查当前号时，黄色优先。
-    private func rowBackground(for account: Account) -> Color? {
+    private func rowBackground(for account: Account) -> Color {
         if dashboard.status(of: account.email) == .refreshing {
             return Color.yellow.opacity(0.18)
         }
-        return dashboard.isCurrent(account.email) ? Color.accentColor.opacity(0.08) : nil
+        return dashboard.isCurrent(account.email) ? Color.accentColor.opacity(0.08) : .clear
     }
+
+    /// 行和表头左右留的边距
+    private static let sideInset: CGFloat = 16
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
