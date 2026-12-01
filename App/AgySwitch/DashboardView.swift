@@ -139,7 +139,7 @@ struct DashboardView: View {
             }
             // done 是已经查完的个数，正在查的是下一个
             return ("正在刷新 \(min(progress.done + 1, progress.total))/\(progress.total)",
-                    "按添加顺序逐个刷新，两个号之间等 3–5 秒")
+                    "按看板顺序逐个刷新，两个号之间等 3–5 秒")
         }
         return nil
     }
