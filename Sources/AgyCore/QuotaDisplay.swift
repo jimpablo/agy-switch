@@ -181,7 +181,7 @@ public enum QuotaDisplay {
         case CommandError.timedOut:
             return "操作超时，请稍后重试。"
         case LoginError.agyNotFound:
-            return "没有找到 agy 命令行（~/.local/bin/agy）。"
+            return "没有找到 agy 命令行。请把它安装在 ~/.local/bin、/opt/homebrew/bin 或 /usr/local/bin。"
         case LoginError.noLoginURL:
             return "agy 没有给出登录链接，请重试。"
         case LoginError.failed(let reason):

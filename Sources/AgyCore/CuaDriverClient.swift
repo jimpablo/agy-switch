@@ -22,8 +22,13 @@ enum CuaDriverError: Error, Equatable, Sendable {
 }
 
 struct CuaDriverClient: Sendable {
-    /// Homebrew 的安装位置：Apple 芯片在 /opt/homebrew，Intel 在 /usr/local。
-    static let defaultCandidates = ["/opt/homebrew/bin/cua-driver", "/usr/local/bin/cua-driver"]
+    /// 先找安装时建的命令行链接：Apple 芯片在 /opt/homebrew/bin，Intel 在 /usr/local/bin。
+    /// 都没有时，直接用 CuaDriver.app 里的程序（那两个链接指向的就是它）。
+    static let defaultCandidates = [
+        "/opt/homebrew/bin/cua-driver",
+        "/usr/local/bin/cua-driver",
+        "/Applications/CuaDriver.app/Contents/MacOS/cua-driver",
+    ]
 
     static func locate(candidates: [String] = defaultCandidates) throws -> String {
         guard let path = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
