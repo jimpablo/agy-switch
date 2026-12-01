@@ -243,15 +243,23 @@ struct WebQuotaProbe: Sendable {
 struct ChromeBrowser: QuotaBrowser {
     let runner: any CommandRunner
     let cuaDriver: CuaDriverClient
+    /// Chrome 抢到前台后把焦点还给用户；nil = 不管
+    var focus: FocusRestorer? = nil
 
     func open(_ url: URL, profileEmail: String) async throws {
-        // -g：在后台打开，不把 Chrome 切到前台
+        // 先记下用户正在用的程序
+        let previous = await focus?.frontmost()
+        // -g：请求在后台打开。但 Chrome 收到网址后仍会自己切到前台，所以还要靠 focus 还回去
         // -n -a "Google Chrome" --args …：Chrome 已在运行时，新进程会把参数转交给它，然后自己退出
         // --profile-email：由 Chrome 按邮箱找到对应的 profile，本工具不读 Chrome 的任何文件（DESIGN §2）
         let result = try await runner.run("/usr/bin/open", [
             "-g", "-na", "Google Chrome", "--args", "--profile-email=\(profileEmail)", url.absoluteString,
         ])
         guard result.exitCode == 0 else { throw WebQuotaError.chromeOpenFailed }
+        if let focus {
+            // 不等它：查额度照常往下走，焦点在另一个任务里还
+            Task { _ = await focus.restore(to: previous) }
+        }
     }
 
     func windows() async throws -> [ChromeWindow] {
@@ -272,6 +280,7 @@ extension WebQuotaProbe {
     static func live() throws -> WebQuotaProbe {
         let runner = ProcessRunner()
         let cuaDriver = CuaDriverClient(executable: try CuaDriverClient.locate(), runner: runner)
-        return WebQuotaProbe(browser: ChromeBrowser(runner: runner, cuaDriver: cuaDriver))
+        let focus = FocusRestorer.live(runner: runner, cuaDriver: cuaDriver)
+        return WebQuotaProbe(browser: ChromeBrowser(runner: runner, cuaDriver: cuaDriver, focus: focus))
     }
 }

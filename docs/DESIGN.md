@@ -80,6 +80,10 @@ v1 只做两件事：
    `open -g -na "Google Chrome" --args --profile-email=<邮箱> <额度页 URL>`。
    - Chrome 按邮箱找到对应的 profile：已有窗口就在其中新开一个标签页，没有窗口就新开一个窗口。
    - 邮箱不属于任何 profile 时，Chrome 会忽略这个参数，在最近使用的 profile 里打开；第 6 步的邮箱核对会发现这种情况，此时标记"找不到该邮箱对应的 Chrome profile"。
+   - **后台查询，不抢焦点（用户要求，2026-11-30）**：`-g` 挡不住 Chrome 自己切到前台，所以 `open` 前记下最前面的程序（`lsappinfo`），打开后每 0.1 秒看一次，Chrome 一抢到前台就用 `open -b <原程序的 bundleID>` 切回去（FocusRestorer）。
+     - 最多等 10 秒；还过之后再盯 3 秒（Chrome 会再抢一次），最多还 3 次。
+     - 原来就在 Chrome 里、或者用户自己切到了别的程序：不管。没有 bundleID 的临时程序忽略。
+     - 仍会有不到半秒的闪动，这期间按下的键可能落进 Chrome。
 4. 定位新开的标签页，轮询网页内容区，直到出现 "Models & Usage"（超时约 20 秒）。
    - 出现登录页、条款同意、验证码、身份验证等 → **立即中止**，标记"需要手动处理"，不做任何操作。
    - 超时仍没有出现设置面板 → 关闭自己的标签页，重新打开一次；仍失败则标记"额度面板没有打开"，并提示用户"请先在该账号的 Chrome 里手动打开一次网页版 agy，完成首次设置"。
@@ -306,6 +310,19 @@ App/AgySwitch.xcodeproj   窗口 App（看板），依赖本地包 AgyCore
 - ~~用 `tree_format: "elements"` 的 `depth` 判断网页内容区~~ **不可靠（2026-11-30 批量调研时发现）**：elements 格式会省略中间容器，内容区结束后，标签栏元素的 `depth` 并不回落，导致其他标签页的标题被混进结果。
 - ~~用 markdown 树按缩进取 AXWebArea 子树~~ **同样不可靠（2026-11-30 第 3 步实测发现）**：markdown 树也省略没有名字的容器，缩进同样不代表真实层级。在一个普通窗口里，标签栏和内容区的子元素缩进相同，按缩进会把标签栏算进内容区（防漏检查会拦下，但读取失败）。批量调研时没出问题，只是那些页面的结构刚好分得开。
 - **定稿做法（2026-11-30 实测）：elements 格式 + `parent_index`**，见下一节。
+
+### 查额度时的焦点（2026-11-30 实测）
+
+- `open -g -na "Google Chrome" …` 之后，Chrome 收到网址仍会自己切到前台，一直待到标签页关掉（一次约 7 秒）。查询期间用户的按键会落进 Chrome。
+- 有时 Chrome 会抢两次：第一次后约 1.5 秒再抢一次。也有一次完全没抢（前台是 Antigravity.app 时），原因不明。
+- `open -n` 启动的 Chrome 中转进程会在前台闪约 0.1 秒，`lsappinfo` 查不到它的名字和 bundleID。
+- 把焦点切回原程序：
+  - `open -b <bundleID>`：约 40 毫秒。
+  - cua-driver `bring_to_front {pid}`：约 1.6 秒（它要核对窗口），只在没有 bundleID 时用。
+  - App 自己调 `NSRunningApplication.activate` 不行：macOS 14 起只有当前前台程序主动让出，别的程序才能被激活。
+- Chrome 在后台时，点标签页的关闭按钮照样有效（后台点击），查询结果和用时不受影响（10.8 秒）。
+- 查前台程序用 `lsappinfo front` + `lsappinfo info -only bundleid,pid <ASN>`，两次共约 10 毫秒，不需要权限。不用 `NSWorkspace.frontmostApplication`：没有 run loop 时可能是旧值。
+- **两次查询不能同时进行**：同一个 profile 同时多出两个新标签页，两边都认不出自己的标签页（`tabNotFound`），都不会关。实测撞过一次（开发中手动跑实测时，App 也在查），留下两个标签页要手动关。App 内有全局锁；开发时跑实测要避开 App 正在查的时候。
 
 ### 额度页结构（2026-11-30 采集，见 `Tests/AgyCoreTests/Fixtures/`）
 

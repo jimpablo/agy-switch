@@ -51,6 +51,16 @@ private let window = ChromeWindow(pid: 1001, windowID: 2002)
         #"{"element_token":"s00000590:21","pid":1001,"session":"agyswitch","window_id":2002}"#]])
 }
 
+/// 把焦点还给某个程序：bring_to_front 只需要 pid。
+@Test func bringsAppToFront() async throws {
+    let runner = FakeRunner([ok(#"{"activated": true}"#)])
+    let client = CuaDriverClient(executable: "/x/cua-driver", runner: runner)
+
+    try await client.bringToFront(pid: 15071)
+
+    #expect(await runner.calls == [["/x/cua-driver", "call", "bring_to_front", #"{"pid":15071}"#]])
+}
+
 /// 工具级错误：退出码 1，stdout 里是 JSON，错误代码在 code 或 refusal.code（2026-11-30 实测）。
 @Test(arguments: [
     (#"{"code": "window_id_not_found", "hint": "No window matches that target now."}"#, "window_id_not_found"),

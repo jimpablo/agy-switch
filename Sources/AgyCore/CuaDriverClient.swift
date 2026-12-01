@@ -2,7 +2,7 @@ import Foundation
 
 // 通过 `cua-driver call <工具> '<JSON 参数>'` 使用 CuaDriver.app。
 // 系统的辅助功能权限挂在 CuaDriver.app 上，所以本工具自己不需要申请权限（DESIGN §5）。
-// 只用到三个工具：list_windows、get_window_state、click。不使用 browser_* 工具（DESIGN §2）。
+// 只用到四个工具：list_windows、get_window_state、click、bring_to_front。不使用 browser_* 工具（DESIGN §2）。
 
 /// Chrome 的一个窗口。所有 profile 的窗口都属于同一个 Chrome 进程（pid 相同）。
 struct ChromeWindow: Sendable, Hashable {
@@ -57,6 +57,11 @@ struct CuaDriverClient: Sendable {
     func press(_ token: String, in window: ChromeWindow) async throws {
         _ = try await call("click", ClickArguments(
             pid: window.pid, windowID: window.windowID, elementToken: token, session: session))
+    }
+
+    /// 把某个程序切回前台（查额度时 Chrome 会抢走焦点，见 FocusRestorer）。
+    func bringToFront(pid: Int32) async throws {
+        _ = try await call("bring_to_front", BringToFrontArguments(pid: pid))
     }
 
     // MARK: - 调用和错误处理
@@ -127,6 +132,10 @@ private struct ClickArguments: Encodable {
         case windowID = "window_id"
         case elementToken = "element_token"
     }
+}
+
+private struct BringToFrontArguments: Encodable {
+    let pid: Int32
 }
 
 private struct WindowList: Decodable {
