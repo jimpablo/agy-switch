@@ -29,6 +29,16 @@ JSON 数组。每一项是网页内容区（AXWebArea）里的一个元素，保
 | `quota-page-20x-rounding.json` | 20x | 20x 的套餐文字；Claude/GPT 周额度显示 `0%` 但说明文字是 "used some"（四舍五入，并未用完）。只有设置面板，没有背景内容 |
 | `quota-page-settings-not-open.json` | 5x | 反例：设置面板没有出现。由 `quota-page-in-use.json` 去掉设置面板那一块得到，即设置面板缺失时读取器拿到的内容。解析器应报"额度面板没有打开"，不能猜测 |
 
+## 窗口读取样例
+
+`chrome-window-elements.json`：`ChromeWindowState` 的输入，即 `cua-driver call get_window_state`
+（`tree_format: "elements"`）的一次返回。**手写**，内容是虚构的，但键名、角色和层级照 2026-11-30 实测的格式：
+
+- 地址栏、扩展按钮（标题跨行）、网页内容区、标签栏、菜单栏，按真实顺序排列（标签栏在内容区后面）；
+- 标题和链接下面各有一个文字相同的 AXStaticText；进度条的 `value` 是数字；
+- 网页里有一个 "Close" 按钮（设置面板的），标签栏里每个标签页也有自己的 "Close" 按钮；
+- 标签页标题带 " - Memory usage - …" 后缀，`value` 是 "0" / "1"。
+
 ## 脱敏规则
 
 提交前必须替换所有个人信息，并人工检查一遍全部文字：
