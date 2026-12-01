@@ -3,7 +3,7 @@ import SwiftUI
 
 /// 添加账号（工具栏的 +）。两种方法，二选一，加好后都马上查一次额度（DESIGN §8.1）：
 /// - 登录添加（默认）：用这个号登录一次，邮箱由 agy 识别，不用手输；agy 和 Antigravity 会改为登录这个号，
-///   所以它成了当前账号，用 agy CLI 查额度。登录链接在哪个浏览器打开都行，不需要事先准备 Chrome profile。
+///   所以它成了当前账号，用 agy CLI 查额度。登录链接由用户粘贴到这个号的 Chrome profile 里打开。
 /// - 手动添加：只加进看板，不改变当前登录，用网页查额度。
 ///   网页查询按邮箱找 Chrome profile，所以 Chrome 里要有一个登录了这个号的 profile。
 struct AddAccountSheet: View {
@@ -71,7 +71,7 @@ struct AddAccountSheet: View {
     private var methodDescription: String {
         switch method {
         case .login:
-            "用这个号登录一次：agy 和 Antigravity 会改为登录这个号，邮箱自动识别。登录链接在任何浏览器里打开都行。加好后用 agy CLI 查一次额度。"
+            "用这个号登录一次：agy 和 Antigravity 会改为登录这个号，邮箱自动识别。加好后用 agy CLI 查一次额度。"
         case .manual:
             "不改变 agy 当前登录的号，只加进看板。加好后用网页查一次额度：Chrome 会按邮箱找 profile，所以 Chrome 里要有一个登录了这个号的 profile。"
         }

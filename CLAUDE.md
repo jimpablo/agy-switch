@@ -60,7 +60,7 @@ xcodebuild -project App/AgySwitch.xcodeproj -scheme AgySwitch build   # the app
   - `AccountSwitch` (`@MainActor @Observable`): check conflicting apps → start login → submit code → `Dashboard.recordLogin`.
   - `target: nil` means "add an account": the logged-in email is added automatically.
   - The toolbar + opens `AddAccountSheet`, which offers two methods via a segmented picker. Both query quota once right after adding.
-    - Login (default) uses `AccountSwitch(target: nil)`. It switches the login, so the account becomes current and is queried through agy. The link works in any browser.
+    - Login (default) uses `AccountSwitch(target: nil)`. It switches the login, so the account becomes current and is queried through agy. The user pastes the link into that account's Chrome profile (the email isn't known yet, so the app can't open the profile itself).
     - Manual email entry doesn't switch. The account is queried through the web, so Chrome needs a profile signed in to that email.
   - `SwitchSheet` and `AddAccountSheet` share `LoginFlowView` and `LoginFlowButtons`.
   - The current account is stored in `current.json`. It is set by a login through this tool, and corrected from agy's statusLine `email` (DESIGN §8.3).

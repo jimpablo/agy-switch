@@ -112,8 +112,8 @@ struct LoginFlowView: View {
     private var waitingForCode: some View {
         VStack(alignment: .leading, spacing: 12) {
             if flow.isAdding {
-                // 添加账号：不知道这个号在哪个浏览器 / profile 里，让用户自己粘贴过去
-                instruction(1, "复制登录链接，在登录着要添加的那个号的浏览器里打开：")
+                // 添加账号：还不知道是哪个号，没法按邮箱找 profile，让用户自己粘贴到那个号的 profile 里
+                instruction(1, "复制登录链接，粘贴到要添加的那个号的 Chrome profile 里打开：")
                 Button(copied ? "已复制" : "复制链接", action: copyLink)
                     .buttonStyle(.borderedProminent)
                     .padding(.leading, 24)
