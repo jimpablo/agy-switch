@@ -74,9 +74,35 @@ func showsQueryAge(secondsAgo: TimeInterval, text: String) {
 // MARK: - 标签
 
 @Test func labelsWindows() {
-    #expect(QuotaDisplay.label(group: "Gemini Models", kind: .weekly) == "Gemini 周")
-    #expect(QuotaDisplay.label(group: "Claude and GPT models", kind: .fiveHour) == "Claude/GPT 5 小时")
-    #expect(QuotaDisplay.label(group: "New Models", kind: .weekly) == "New Models 周")   // 认不出的组名原样显示
+    #expect(QuotaDisplay.label(group: "Gemini Models", kind: .weekly) == "Gemini weekly")
+    #expect(QuotaDisplay.label(group: "Claude and GPT models", kind: .fiveHour) == "Claude/GPT 5h")
+    #expect(QuotaDisplay.label(group: "New Models", kind: .weekly) == "New Models weekly")   // 认不出的组名原样显示
+}
+
+@Test func showsTier() {
+    #expect(QuotaDisplay.tier(.ultra5x) == "5x")
+    #expect(QuotaDisplay.tier(.ultra20x) == "20x")
+    #expect(QuotaDisplay.tier(nil) == "等级未知")
+}
+
+// MARK: - 4 条额度
+
+/// 顺序（用户决定）：每组先 5h 再 weekly。
+@Test func columnsFollowUserOrder() {
+    #expect(QuotaDisplay.columns.map(\.label) == ["Gemini 5h", "Gemini weekly", "Claude/GPT 5h", "Claude/GPT weekly"])
+}
+
+@Test func columnFindsItsWindow() {
+    let weekly = window(.available, 0.56, usedSome: true)
+    let fiveHour = QuotaWindow(kind: .fiveHour, remainingFraction: 0.9, status: .available, detail: nil, reset: nil)
+    let claudeOnly = QuotaSnapshot(email: "alice@example.com", fetchedAt: now, source: .web, plan: nil, groups: [
+        QuotaGroup(name: "Claude and GPT models", windows: [weekly, fiveHour]),
+    ])
+
+    #expect(QuotaDisplay.columns[2].window(in: claudeOnly) == fiveHour)
+    #expect(QuotaDisplay.columns[3].window(in: claudeOnly) == weekly)
+    #expect(QuotaDisplay.columns[0].window(in: claudeOnly) == nil)   // 页面上没有这一组
+    #expect(QuotaDisplay.columns[0].window(in: nil) == nil)          // 还没查过
 }
 
 // MARK: - 失败原因

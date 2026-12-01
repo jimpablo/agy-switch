@@ -72,7 +72,7 @@ public enum QuotaDisplay {
         return "\(minutes / 1_440) 天前"
     }
 
-    /// 额度的名字，例如 "Gemini 周"、"Claude/GPT 5 小时"。
+    /// 额度的名字，例如 "Gemini weekly"、"Claude/GPT 5h"（用户决定用英文的 5h / weekly）。
     public static func label(group: String, kind: QuotaWindowKind) -> String {
         // switch 表达式（Swift 5.9 起）：switch 可以直接产生一个值
         let name = switch group {
@@ -80,8 +80,41 @@ public enum QuotaDisplay {
         case "Claude and GPT models": "Claude/GPT"
         default: group   // 认不出的组名原样显示
         }
-        return "\(name) \(kind == .weekly ? "周" : "5 小时")"
+        return "\(name) \(kind == .weekly ? "weekly" : "5h")"
     }
+
+    /// 会员等级的写法。
+    public static func tier(_ tier: Tier?) -> String {
+        switch tier {
+        case .ultra5x: "5x"
+        case .ultra20x: "20x"
+        case nil: "等级未知"
+        }
+    }
+
+    // MARK: - 4 条额度
+
+    /// 看板上的一列额度：哪个组的哪种额度。
+    public struct Column: Sendable, Hashable, Identifiable {
+        public let group: String
+        public let kind: QuotaWindowKind
+        /// Identifiable：SwiftUI 的 ForEach 靠 id 区分每一列
+        public var id: Self { self }
+        public var label: String { QuotaDisplay.label(group: group, kind: kind) }
+
+        /// 在快照里找到这一列的额度；还没查过、或页面上没有这一组时返回 nil。
+        public func window(in snapshot: QuotaSnapshot?) -> QuotaWindow? {
+            snapshot?.groups.first { $0.name == group }?.windows.first { $0.kind == kind }
+        }
+    }
+
+    /// 4 条额度。顺序是用户定的：每组先 5h 再 weekly（和官方页面相反）。
+    public static let columns: [Column] = [
+        Column(group: "Gemini Models", kind: .fiveHour),
+        Column(group: "Gemini Models", kind: .weekly),
+        Column(group: "Claude and GPT models", kind: .fiveHour),
+        Column(group: "Claude and GPT models", kind: .weekly),
+    ]
 
     // MARK: - 失败原因
 

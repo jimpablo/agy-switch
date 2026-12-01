@@ -1,0 +1,91 @@
+#if DEBUG
+import AgyCore
+import Foundation
+
+/// 演示数据：给 Xcode 预览和演示模式（-sampleData）用，只在 Debug 版本里有。
+/// 写进一个临时文件夹，不碰真实数据；查询一律失败，不会打开 Chrome。
+enum SampleData {
+    static func dashboard(now: Date = Date()) -> Dashboard {
+        let data = AppData(directory: FileManager.default.temporaryDirectory
+            .appendingPathComponent("AgySwitchSample-\(UUID().uuidString)"))
+        try? data.accounts.save(AccountList([
+            Account(email: "alice@example.com", tier: .ultra20x),
+            Account(email: "bob@example.com", tier: .ultra5x),
+            Account(email: "carol@example.com"),
+            Account(email: "dave@example.com", tier: .ultra5x),
+        ]))
+        try? data.snapshots.save(SnapshotList([
+            snapshot("alice@example.com", fetchedMinutesAgo: 5, tier: .ultra20x, now: now,
+                     gemini: (window(.weekly, 0.82, resetIn: 3 * day + 4 * hour, now: now),
+                              window(.fiveHour, 1.0, now: now)),
+                     claude: (window(.weekly, 0.56, resetIn: 2 * day + 7 * hour, now: now),
+                              window(.fiveHour, 0.15, resetIn: 2 * hour + 13 * 60, now: now))),
+            snapshot("bob@example.com", fetchedMinutesAgo: 42, tier: .ultra5x, now: now,
+                     gemini: (window(.weekly, 0.004, resetIn: 1 * day + 2 * hour, now: now),
+                              window(.fiveHour, 0.9, resetIn: 23 * 60, now: now)),
+                     claude: (window(.weekly, 0, status: .exhausted, resetIn: 4 * day, now: now),
+                              window(.fiveHour, nil, status: .notApplicable, now: now))),
+            snapshot("dave@example.com", fetchedMinutesAgo: 16 * 60, tier: .ultra20x, now: now,
+                     gemini: (window(.weekly, 1.0, now: now), window(.fiveHour, 1.0, now: now)),
+                     claude: (window(.weekly, 0.996, resetIn: 6 * day, now: now),
+                              window(.fiveHour, 1.0, now: now))),
+        ]))
+        let dashboard = Dashboard(data: data, fetcher: SampleFetcher())
+        try? dashboard.load()
+        return dashboard
+    }
+
+    /// 演示用的切换：不运行 agy、不打开 Chrome。授权码填一个邮箱，就当作登录了这个邮箱。
+    static let switchEnvironment = SwitchEnvironment(
+        runningApps: { [] },
+        startLogin: { SampleLoginSession() },
+        openInChrome: { _, _ in })
+
+    private static let hour: TimeInterval = 3_600
+    private static let day: TimeInterval = 86_400
+
+    private static func window(_ kind: QuotaWindowKind, _ fraction: Double?,
+                               status: QuotaWindow.Status = .available,
+                               resetIn: TimeInterval? = nil, now: Date) -> QuotaWindow {
+        QuotaWindow(kind: kind, remainingFraction: fraction, status: status, detail: nil,
+                    reset: resetIn.map { ResetTime(date: now.addingTimeInterval($0), precision: .approximate) })
+    }
+
+    private static func snapshot(_ email: String, fetchedMinutesAgo: Double, tier: Tier, now: Date,
+                                 gemini: (QuotaWindow, QuotaWindow),
+                                 claude: (QuotaWindow, QuotaWindow)) -> QuotaSnapshot {
+        QuotaSnapshot(email: email, fetchedAt: now.addingTimeInterval(-fetchedMinutesAgo * 60), source: .web,
+                      plan: "Google AI Ultra", detectedTier: tier, groups: [
+                          QuotaGroup(name: "Gemini Models", windows: [gemini.0, gemini.1]),
+                          QuotaGroup(name: "Claude and GPT models", windows: [claude.0, claude.1]),
+                      ])
+    }
+}
+
+/// 假的查询：等一秒，然后报错。用来看"刷新中""失败原因"长什么样。
+/// nonisolated：App 里的代码默认在主线程上（MainActor），这个类型不需要
+private nonisolated struct SampleFetcher: QuotaFetching {
+    func fetch(email: String) async throws -> WebQuotaResult {
+        try await Task.sleep(for: .seconds(1))
+        throw SampleError()
+    }
+}
+
+private nonisolated struct SampleLoginSession: LoginSession {
+    let url = URL(string: "https://example.com/demo-login")!
+
+    func submit(code: String) async throws -> String {
+        try await Task.sleep(for: .seconds(1))
+        guard code.contains("@") else {
+            throw LoginError.failed("演示模式：授权码请填一个邮箱，当作登录了这个邮箱")
+        }
+        return code
+    }
+
+    func cancel() async {}
+}
+
+private nonisolated struct SampleError: LocalizedError {
+    var errorDescription: String? { "演示数据不会真的去查。" }
+}
+#endif

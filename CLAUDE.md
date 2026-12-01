@@ -31,6 +31,7 @@ xcodebuild -project App/AgySwitch.xcodeproj -scheme AgySwitch build   # the app
   - Xcode 27 stores it as `project.xcproj`, a readable JSON-like text file. Review project changes with `git diff`.
   - The package path is `..` (relative to `App/`). Never hard-code the repo folder name.
   - macOS only, Swift 6, default actor isolation `MainActor`, signed "Sign to Run Locally".
+  - The development language is `zh-Hans`, so dates and system menus are Chinese.
   - App Sandbox is off on purpose (DESIGN §5): the app runs `/usr/bin/open`, `cua-driver` and later `agy`.
   - Xcode auto-stages new files and can create a nested `.git`; check `git status` after Xcode adds files. Close any window that has `Package.swift` open before working in the app project.
 - There is no CLI or agent interface. The planned `agyq` + SKILL.md was dropped (DESIGN §7).
@@ -47,12 +48,14 @@ xcodebuild -project App/AgySwitch.xcodeproj -scheme AgySwitch build   # the app
 - `Dashboard` (`@MainActor @Observable` view model): accounts, snapshots, current account, per-row status, refresh rules.
   - Refresh-all is strictly sequential, in adding order (user decision, DESIGN §4). Never parallelize it.
   - Refresh and switch are mutually exclusive (`beginSwitch` / `endSwitch`), because the quota probe identifies its tab as "the new tab".
-- `QuotaDisplay`: pure display formatting (remaining text, countdown, age, error messages). No sorting (user decision): accounts are shown in adding order.
+- `EmailInput`: cleans a manually typed email (full-width `＠` / `。` from the Pinyin input method, whitespace, case) and checks its format. Users often type with a Chinese input method enabled.
+- `QuotaDisplay`: pure display formatting (remaining text, the 4 columns in the user's order `Gemini 5h`, `Gemini weekly`, `Claude/GPT 5h`, `Claude/GPT weekly`, tier, countdown, age, error messages). No sorting (user decision): accounts are shown in adding order.
 - Switch flow:
   - `AgyLogin`: keeps `agy acp --login` running and parses its output. Tests use a fake `agy` shell script.
   - `AccountSwitch` (`@MainActor @Observable`): check conflicting apps → start login → submit code → `Dashboard.recordLogin`.
   - The current account is stored in `current.json`. There is no other detection (DESIGN §8.3).
-- Still planned: the dashboard UI in the app, then `AgyUsageProbe`.
+- App (`App/AgySwitch/`): `DashboardView`, `AccountRow`, `SwitchSheet`, `AddAccountSheet`. `SampleData` (Debug only) serves previews and the `-sampleData` launch argument: fake data, no Chrome, no agy.
+- Still planned: `AgyUsageProbe`.
 
 ### Quota sources
 
