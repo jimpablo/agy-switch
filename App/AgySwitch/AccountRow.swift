@@ -233,7 +233,7 @@ struct AccountRow: View {
             .buttonStyle(.borderless)
             .disabled(isBusy)
             .help(isCurrent
-                  ? "用本地 agy 刷新（约 8 秒，不开网页；10 秒内查过的直接用上次的结果）"
+                  ? "用本地 agy 刷新（约 4 秒，不开网页；10 秒内查过的直接用上次的结果）"
                   : "用网页刷新（1 分钟内查过的，直接用上次的结果）")
         }
     }

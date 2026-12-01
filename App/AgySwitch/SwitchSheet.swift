@@ -107,7 +107,7 @@ struct LoginFlowView: View {
         if flow.isQueryingQuota {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("正在用 agy CLI 查额度（约 8 秒）。可以先点“完成”，查询会在后台继续。")
+                Text("正在用 agy CLI 查额度（约 4 秒）。可以先点“完成”，查询会在后台继续。")
             }
         } else if flow.quotaOutcome == .fetched {
             Label("额度已查到，在看板里。", systemImage: "terminal")
