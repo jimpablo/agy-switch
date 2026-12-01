@@ -121,18 +121,18 @@ AgySwitch.app   菜单栏界面（第 4 步再建）
     {
       "name": "Gemini Models",
       "windows": [
-        { "kind": "weekly", "remainingPercent": 56,
+        { "kind": "weekly", "remainingFraction": 0.56,
           "detail": "You have used some of your weekly limit, it will fully refresh in 2 days, 14 hours.",
-          "approximateResetAt": "2026-12-02T14:58:00Z" },
-        { "kind": "fiveHour", "remainingPercent": 100 }
+          "reset": { "date": "2026-12-02T14:58:00Z", "precision": "approximate" } },
+        { "kind": "fiveHour", "remainingFraction": 1 }
       ]
     },
     {
       "name": "Claude and GPT models",
       "windows": [
-        { "kind": "weekly", "remainingPercent": 0,
+        { "kind": "weekly", "remainingFraction": 0,
           "detail": "You have hit your weekly limit, it refreshes in 2 days, 8 hours.",
-          "approximateResetAt": "2026-12-02T08:58:00Z" },
+          "reset": { "date": "2026-12-02T08:58:00Z", "precision": "approximate" } },
         { "kind": "fiveHour",
           "detail": "You have hit your weekly limit, the 5-hour limit does not currently apply. Your weekly limit will fully refresh in 2 days, 8 hours." }
       ]
@@ -141,10 +141,14 @@ AgySwitch.app   菜单栏界面（第 4 步再建）
 }
 ```
 
+来自本地 agy 的快照格式相同，只是 `source` 为 `"agyCLI"`，比例保留原始小数（如 `0.8554853200912476`），`reset.precision` 为 `"exact"`。
+
 约定：
 
-- 字段值为空（`nil`）时，JSON 里直接省略这个键。上例中满额那一行没有 `detail`，周额度用完时 5 小时那一行没有 `remainingPercent`。
-- `approximateResetAt` = 查询时间 + 说明文字里的相对时间，只精确到小时或分钟。5 小时额度"暂不适用"时不推算恢复时间：那句话说的是周额度什么时候恢复，不是 5 小时额度。
+- `remainingFraction` 是 0–1 的比例：网页上的 56% 存成 0.56，本地 agy 的值原样保存，显示时再换算成百分比。
+- 字段值为空（`nil`）时，JSON 里直接省略这个键。上例中满额那一行没有 `detail` 和 `reset`，周额度用完时 5 小时那一行没有 `remainingFraction`。
+- 时间只精确到秒：ISO 8601 格式不保存毫秒，所以生成快照时要先把 `fetchedAt` 取整到秒，否则存盘再读回来会和原值对不上。
+- `reset.precision`：`approximate` = 查询时间 + 说明文字里的相对时间，只精确到小时或分钟；`exact` = 本地 agy 给出的 `reset_time`。5 小时额度"暂不适用"时不推算恢复时间：那句话说的是周额度什么时候恢复，不是 5 小时额度。
 - 周额度用完时，页面原文后面还有一句关于 AI credits 的说明，示例里省略了；实际存储时 `detail` 保留页面全文。
 
 ### 6.2 账号表（`accounts.json`）

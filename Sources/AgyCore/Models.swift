@@ -30,22 +30,45 @@ public enum QuotaWindowKind: String, Codable, Sendable {
     case fiveHour
 }
 
+/// 额度什么时候恢复，以及这个时间有多可靠。
+///
+/// 把"时间"和"精度"放在同一个结构里，而不是拆成两个独立的可选字段：
+/// 这样就不可能出现"没有时间、却有精度"这种自相矛盾的数据。
+public struct ResetTime: Codable, Sendable, Equatable {
+    public enum Precision: String, Codable, Sendable {
+        /// 精确的时间点（来自本地 agy 的 `reset_time`）。
+        case exact
+        /// 由页面上的相对文字（如 "2 days, 14 hours"）加上查询时间推算，只精确到小时或分钟。
+        case approximate
+    }
+
+    public let date: Date
+    public let precision: Precision
+
+    public init(date: Date, precision: Precision) {
+        self.date = date
+        self.precision = precision
+    }
+}
+
 /// 一条额度，例如"Gemini 的周额度还剩 56%"。
 public struct QuotaWindow: Codable, Sendable, Equatable {
     public let kind: QuotaWindowKind
-    /// 剩余百分比 0...100。页面没给数字时为 nil
-    /// （例如周额度用完后，5 小时额度那一行不显示百分比）。
-    public let remainingPercent: Int?
+    /// 剩余比例，范围 0.0...1.0：网页上的 56% 存成 0.56，本地 agy 的 0.8554 原样保存。
+    /// 统一存比例而不是整数百分比，是为了不丢掉本地 agy 给出的精度。
+    /// 页面没给数字时为 nil（例如周额度用完后，5 小时额度那一行不显示百分比）。
+    public let remainingFraction: Double?
     /// 页面上的原始说明文字，原样保存，方便核对。
     public let detail: String?
-    /// 根据说明文字和查询时间推算出的大致恢复时间（精确到小时级）。
-    public let approximateResetAt: Date?
+    /// 恢复时间。没有恢复时间时为 nil：
+    /// 额度满着还没用过，或者 5 小时额度"暂不适用"（周额度已用完）。
+    public let reset: ResetTime?
 
-    public init(kind: QuotaWindowKind, remainingPercent: Int?, detail: String?, approximateResetAt: Date?) {
+    public init(kind: QuotaWindowKind, remainingFraction: Double?, detail: String?, reset: ResetTime?) {
         self.kind = kind
-        self.remainingPercent = remainingPercent
+        self.remainingFraction = remainingFraction
         self.detail = detail
-        self.approximateResetAt = approximateResetAt
+        self.reset = reset
     }
 }
 
