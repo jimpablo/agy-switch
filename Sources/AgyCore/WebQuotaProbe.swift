@@ -71,18 +71,22 @@ struct WebQuotaProbe: Sendable {
 
     // MARK: - 一次完整的打开 → 读取 → 关闭
 
+    /// 认新标签页、关标签页（和切换账号时关登录页共用）
+    private var tabs: ChromeTabs {
+        ChromeTabs(browser: browser, sleep: sleep,
+                   findPolls: timing.tabPolls, findInterval: timing.tabInterval,
+                   closeChecks: timing.closeChecks, closeInterval: timing.closeInterval)
+    }
+
     private func attempt(email: String) async throws -> WebQuotaResult {
         // 1. 打开前记下每个窗口的标签页标题，打开后才能认出哪个是新的
-        var before: [ChromeWindow: [String]] = [:]
-        for window in try await browser.windows() {
-            before[window] = try await readIfPresent(window)?.tabs.map(\.title)
-        }
+        let before = try await tabs.titles()
 
         // 2. 打开
         try await browser.open(Self.quotaURL, profileEmail: email)
 
         // 3. 找到自己的标签页
-        var own = try await findOwnTab(before: before)
+        var own = try await tabs.findNewTab(since: before)
 
         // 4. 等设置面板出现并解析。不论成功失败，5. 都要关掉自己的标签页
         let outcome: Result<(page: QuotaPage, readAt: Date), any Error>
@@ -91,7 +95,9 @@ struct WebQuotaProbe: Sendable {
         } catch {
             outcome = .failure(error)
         }
-        let closed = await close(own)
+        // 位置、数量、标题都对得上，标题也像额度页，才点，绝不误关用户的标签页
+        let title = own.title
+        let closed = await tabs.close(own) { $0 == title && Self.looksLikeQuotaPage(title: $0) } == .closed
         let (page, readAt) = try outcome.get()
 
         // 6. 核对邮箱：不一致就丢弃结果
@@ -103,62 +109,6 @@ struct WebQuotaProbe: Sendable {
         return WebQuotaResult(snapshot: snapshot, closedOwnTab: closed)
     }
 
-    /// 我们自己打开的那个标签页。
-    private struct OwnTab {
-        let window: ChromeWindow
-        /// 在标签栏里的位置
-        let index: Int
-        /// 打开前这个窗口有几个标签页（新窗口为 0）
-        let countBefore: Int
-        /// 最近一次读到的标题（页面加载过程中标题会变）
-        var title: String
-
-        /// 在新读到的标签栏里找回它。
-        /// 按位置找：别的标签页改标题（比如未读数变了）不影响；但标签页数量变了就不再相信位置。
-        func locate(in tabs: [ChromeWindowState.Tab]) -> ChromeWindowState.Tab? {
-            guard tabs.count == countBefore + 1, tabs.indices.contains(index) else { return nil }
-            return tabs[index]
-        }
-    }
-
-    private func findOwnTab(before: [ChromeWindow: [String]]) async throws -> OwnTab {
-        for poll in 0..<timing.tabPolls {
-            if poll > 0 { try await sleep(timing.tabInterval) }
-            for window in try await browser.windows() {
-                guard let tabs = try await readIfPresent(window)?.tabs else { continue }
-                let titlesBefore = before[window] ?? []   // 新窗口：打开前没有标签页
-                if let index = Self.newTabIndex(before: titlesBefore, now: tabs) {
-                    return OwnTab(window: window, index: index, countBefore: titlesBefore.count,
-                                  title: tabs[index].title)
-                }
-            }
-        }
-        throw WebQuotaError.tabNotFound
-    }
-
-    /// 认出新开的标签页，返回它的位置；认不出时返回 nil。宁可认不出，也不能认错。
-    ///
-    /// - 标签页数量必须正好多 1 个。
-    /// - 按标题比较，只有 1 个对不上的，就是它。
-    /// - 对不上的不止 1 个（别的标签页恰好改了标题，比如未读数变了）：取其中正在显示的那个——
-    ///   新标签页是在前台打开的，实测 `selected` 为 true。
-    static func newTabIndex(before: [String], now: [ChromeWindowState.Tab]) -> Int? {
-        guard now.count == before.count + 1 else { return nil }
-        // 每个标题在打开前出现了几次（标题可能重复，所以要计数，不能只看"有没有"）
-        var remaining = before.reduce(into: [String: Int]()) { counts, title in counts[title, default: 0] += 1 }
-        var added: [Int] = []
-        for (index, tab) in now.enumerated() {
-            if let count = remaining[tab.title], count > 0 {
-                remaining[tab.title] = count - 1
-            } else {
-                added.append(index)
-            }
-        }
-        if added.count == 1 { return added[0] }
-        let selected = added.filter { now[$0].isSelected }
-        return selected.count == 1 ? selected[0] : nil
-    }
-
     /// 关闭前的最后一道保险：标题里必须有 "antigravity"（页面标题 "Antigravity"，
     /// 或者加载中 / 出错时显示的网址）。万一认错了标签页，也不会关掉用户的。
     static func looksLikeQuotaPage(title: String) -> Bool {
@@ -166,11 +116,11 @@ struct WebQuotaProbe: Sendable {
     }
 
     /// 每隔一段时间读一次，直到设置面板出现并解析成功。
-    private func waitForPanel(_ own: inout OwnTab) async throws -> (page: QuotaPage, readAt: Date) {
+    private func waitForPanel(_ own: inout NewTab) async throws -> (page: QuotaPage, readAt: Date) {
         var lastError = QuotaPageError.settingsPanelNotOpen
         for poll in 0..<timing.pagePolls {
             if poll > 0 { try await sleep(timing.pageInterval) }
-            guard let state = try await readIfPresent(own.window),
+            guard let state = try await tabs.state(of: own.window),
                   let tab = own.locate(in: state.tabs) else {
                 continue   // 窗口或标签页暂时对不上，等下一次
             }
@@ -191,45 +141,7 @@ struct WebQuotaProbe: Sendable {
         throw WebQuotaError.page(lastError)
     }
 
-    /// 关掉自己的标签页，并确认确实关掉了。
-    /// 先重新读一次拿到新 token，紧接着点击：token 在下一次读取后就失效（DESIGN §10）。
-    private func close(_ own: OwnTab) async -> Bool {
-        guard let state = try? await readIfPresent(own.window),
-              let tab = own.locate(in: state.tabs),
-              tab.title == own.title,   // 位置、数量、标题都对得上才点，绝不误关用户的标签页
-              Self.looksLikeQuotaPage(title: tab.title),
-              let token = tab.closeButtonToken else {
-            return false
-        }
-        do {
-            try await browser.press(token, in: own.window)
-        } catch {
-            return false
-        }
-
-        // cua-driver 无法确认点击效果，要自己再读一次：
-        // 窗口整个消失（它只有这一个标签页），或者标签页数量回到打开前，才算关掉了
-        for _ in 0..<timing.closeChecks {
-            try? await sleep(timing.closeInterval)
-            guard let windows = try? await browser.windows() else { continue }
-            if !windows.contains(own.window) { return true }
-            if let state = try? await readIfPresent(own.window), state.tabs.count == own.countBefore {
-                return true
-            }
-        }
-        return false
-    }
-
     // MARK: - 小工具
-
-    /// 读取窗口；窗口恰好在这期间关掉了就返回 nil。其他错误（比如 CuaDriver.app 没在运行）照常抛出。
-    private func readIfPresent(_ window: ChromeWindow) async throws -> ChromeWindowState? {
-        do {
-            return try await browser.state(of: window)
-        } catch CuaDriverError.toolError(code: "window_id_not_found") {
-            return nil
-        }
-    }
 
     /// 取整到秒：快照用 ISO 8601 存盘，不保存毫秒，取整后存盘再读回来才和原值一致（DESIGN §6）。
     static func wholeSeconds(_ date: Date) -> Date {

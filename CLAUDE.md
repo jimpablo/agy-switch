@@ -106,7 +106,8 @@ Adding an account means its first login; there is no separate add flow. The app 
 
 1. Wait until the user clicks "开始登录": since agy 1.5.21, `acp --login` opens the URL in the default browser itself (via `open`). That is official behavior; don't suppress it.
 2. Spawn `agy acp --login` and keep it alive, because the URL's PKCE challenge is bound to that process.
-3. Show the URL printed on stdout, with "复制链接" (and, when switching, "open in the target profile") in case agy opened the wrong profile.
+3. Show the URL printed on stdout, with "复制链接" in case agy opened the wrong profile.
+   - When switching, the target is known. Before spawning agy, record Chrome's tabs. Then close the login tab agy opened (`ChromeLoginTabCloser`) and open the URL in the target profile with `--profile-email`.
 4. Write the user-pasted auth code to stdin.
 
 Results:
@@ -127,6 +128,7 @@ Results:
 - Never read any Chrome file (`Local State`, cookies).
 - Never use cua-driver `browser_*` tools or Chrome remote debugging.
 - On the quota page: open, read, and close our own tab only. Never click page controls.
+  - When switching, the login tab that our agy opened also counts as ours. It is closed with the same before/after rules (`ChromeTabs`), plus a Google sign-in title check. Only its tab strip is read, never its page.
 - Every switch is started by the user, and the user clicks "Allow" in the browser.
 - No auto-rotation, and no auto-refresh in v1.
 - Auth codes stay in memory only: never log, persist or echo them.

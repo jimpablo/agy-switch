@@ -252,7 +252,7 @@ func findsTheOneNewTab(before: [String], now: [String], selected: Int?, expected
     let tabs = now.enumerated().map { index, title in
         ChromeWindowState.Tab(title: title, isSelected: index == selected, closeButtonToken: nil)
     }
-    #expect(WebQuotaProbe.newTabIndex(before: before, now: tabs) == expected)
+    #expect(ChromeTabs.newTabIndex(before: before, now: tabs) == expected)
 }
 
 /// 最后一道保险：标题看起来不是额度页（比如跳到了登录页），就不点关闭。
@@ -280,4 +280,58 @@ func findsTheOneNewTab(before: [String], now: [String], selected: Int?, expected
         "/usr/bin/open", "-g", "-na", "Google Chrome", "--args", "--profile-email=alice@example.com",
         "https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Models",
     ]])
+}
+
+// MARK: - 切换账号时关掉 agy 自己打开的登录页
+
+private func makeCloser(_ chrome: FakeChrome) -> ChromeLoginTabCloser {
+    ChromeLoginTabCloser(tabs: ChromeTabs(browser: chrome, sleep: { _ in }, findPolls: 3, findInterval: .zero,
+                                          closeChecks: 3, closeInterval: .zero),
+                         titleChecks: 3, titleInterval: .zero)
+}
+
+/// agy 在用户的窗口里新开了 Google 登录页：认出来、关掉，用户原来的标签页不动。
+@Test func closesTheLoginTabAgyOpened() async throws {
+    let chrome = FakeChrome(windows: [userWindow: ["Inbox", "Docs"]], openIn: userWindow,
+                            pagesForEachOpen: [[nil]], openedTabTitle: "Sign in - Google Accounts")
+    let closer = makeCloser(chrome)
+
+    let before = try #require(await closer.snapshot())
+    try await chrome.open(WebQuotaProbe.quotaURL, profileEmail: "")   // 模拟 agy 打开登录页
+    #expect(await closer.closeNewLoginTab(since: before))
+    #expect(await chrome.titles(of: userWindow) == ["Inbox", "Docs"])
+}
+
+/// 新多出来的标签页不像 Google 登录页（比如用户恰好自己开了一个）：不关。
+@Test func leavesANonLoginTabOpen() async throws {
+    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]], openIn: userWindow,
+                            pagesForEachOpen: [[nil]], openedTabTitle: "YouTube")
+    let closer = makeCloser(chrome)
+
+    let before = try #require(await closer.snapshot())
+    try await chrome.open(WebQuotaProbe.quotaURL, profileEmail: "")
+    #expect(await !closer.closeNewLoginTab(since: before))
+    #expect(await chrome.pressCount == 0)
+}
+
+/// agy 这次没在 Chrome 里打开（比如默认浏览器不是 Chrome）：什么也不做。
+@Test func doesNothingWhenNoLoginTabAppears() async throws {
+    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]], openIn: userWindow, pagesForEachOpen: [])
+    let closer = makeCloser(chrome)
+
+    let before = try #require(await closer.snapshot())
+    #expect(await !closer.closeNewLoginTab(since: before))
+    #expect(await chrome.pressCount == 0)
+}
+
+@Test(arguments: [
+    ("Sign in - Google Accounts", true),
+    ("登录 - Google 账号", true),
+    ("accounts.google.com/o/oauth2/auth?client_id=x", true),
+    ("Google", false),           // Google 首页
+    ("Inbox - Gmail", false),
+    ("Antigravity", false),
+])
+func recognizesGoogleSignInTitles(title: String, expected: Bool) {
+    #expect(ChromeLoginTabCloser.looksLikeGoogleSignIn(title: title) == expected)
 }

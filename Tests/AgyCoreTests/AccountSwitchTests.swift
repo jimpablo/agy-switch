@@ -33,22 +33,48 @@ private actor FakeWorld {
     var running: [String] = []
     private(set) var loginsStarted = 0
     private(set) var opened: [String] = []
+    /// 发生过的事，按顺序
+    private(set) var events: [String] = []
 
     func setRunning(_ names: [String]) { running = names }
-    func startLogin() { loginsStarted += 1 }
-    func open(_ url: URL, _ email: String) { opened.append("\(email) \(url.absoluteString)") }
+    func startLogin() {
+        loginsStarted += 1
+        events.append("startLogin")
+    }
+    func open(_ url: URL, _ email: String) {
+        opened.append("\(email) \(url.absoluteString)")
+        events.append("open")
+    }
+    func record(_ event: String) { events.append(event) }
+}
+
+/// 假的"关掉 agy 打开的登录页"：只记下被调用的顺序。
+private struct FakeLoginTabs: LoginTabClosing {
+    let world: FakeWorld
+    var closes = true
+
+    func snapshot() async -> LoginTabSnapshot? {
+        await world.record("snapshot")
+        return LoginTabSnapshot(titles: [:])
+    }
+
+    func closeNewLoginTab(since snapshot: LoginTabSnapshot) async -> Bool {
+        await world.record("closeAgyTab")
+        return closes
+    }
 }
 
 @MainActor
 private func makeSwitch(to target: String?, session: FakeSession, world: FakeWorld,
-                        dashboard: Dashboard) -> AccountSwitch {
+                        dashboard: Dashboard, loginTabs: (any LoginTabClosing)? = nil) -> AccountSwitch {
     AccountSwitch(target: target, dashboard: dashboard, environment: SwitchEnvironment(
         runningApps: { await world.running },
         startLogin: {
             await world.startLogin()
             return session
         },
-        openInChrome: { url, email in await world.open(url, email) }))
+        openInChrome: { url, email in await world.open(url, email) },
+        loginTabs: loginTabs))
 }
 
 @MainActor
@@ -290,4 +316,51 @@ private struct FakeAgy: AgyStatusReading {
 
     #expect(dashboard.snapshots.latest(for: "bob@example.com") == nil)
     #expect(flow.quotaOutcome == nil)
+}
+
+/// 切换：启动 agy 之前记下标签页，agy 打开后先关掉它的登录页，再在目标账号的 profile 里打开。
+@MainActor
+@Test func switchClosesAgysTabThenOpensTarget() async throws {
+    let (dashboard, data) = makeDashboard()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let world = FakeWorld()
+    let flow = makeSwitch(to: "bob@example.com", session: FakeSession(.success("bob@example.com")), world: world,
+                          dashboard: dashboard, loginTabs: FakeLoginTabs(world: world))
+
+    await flow.start()
+
+    #expect(await world.events == ["snapshot", "startLogin", "closeAgyTab", "open"])
+    #expect(flow.closedAgyTab)
+    #expect(flow.step == .waitingForCode(loginURL))
+}
+
+/// 没关掉（认不准）也照样往下走，只是提示用户自己关。
+@MainActor
+@Test func switchGoesOnWhenAgysTabStaysOpen() async throws {
+    let (dashboard, data) = makeDashboard()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let world = FakeWorld()
+    let flow = makeSwitch(to: "bob@example.com", session: FakeSession(.success("bob@example.com")), world: world,
+                          dashboard: dashboard, loginTabs: FakeLoginTabs(world: world, closes: false))
+
+    await flow.start()
+
+    #expect(!flow.closedAgyTab)
+    #expect(await world.opened.count == 1)
+    #expect(flow.step == .waitingForCode(loginURL))
+}
+
+/// 添加账号：不知道是哪个号，agy 打开的那个就是要用的，不关。
+@MainActor
+@Test func addingKeepsAgysTab() async throws {
+    let (dashboard, data) = makeDashboard()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let world = FakeWorld()
+    let flow = makeSwitch(to: nil, session: FakeSession(.success("carol@example.com")), world: world,
+                          dashboard: dashboard, loginTabs: FakeLoginTabs(world: world))
+
+    await flow.start()
+
+    #expect(await world.events == ["startLogin"])
+    #expect(!flow.closedAgyTab)
 }

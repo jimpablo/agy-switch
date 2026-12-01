@@ -6,8 +6,9 @@ import Observation
 // 0. 等用户点"开始登录"：agy 一启动就会自己打开浏览器（agy 官方的做法，1.5.21 起），所以不自动开始；
 // 1. 检查 Antigravity.app 和 agy 有没有在运行（它们和本工具共用一份登录），在运行就请用户先退出；
 // 2. 启动 agy acp --login，拿到这一轮的登录链接（agy 同时在浏览器里打开它）；
-// 3. 切换时，自动在目标账号的 Chrome profile 里再打开一次链接（agy 自己打开的是最近用过的 profile，
-//    不一定是目标账号；agy 没有选 profile 的办法，也不认 BROWSER 变量，所以由我们补开）；
+// 3. 切换时：agy 自己打开的是最近用过的 profile，不一定是目标账号（agy 没有选 profile 的办法，也不认 BROWSER 变量）。
+//    所以启动 agy 之前记下 Chrome 的标签页，agy 打开后关掉它新开的那个登录页（LoginTabCloser），
+//    再自动在目标账号的 profile 里打开；
 //    用户在目标账号的页面上点"允许"、复制授权码，粘贴回来；
 // 4. 把授权码交给 agy；成功时以 agy 说的邮箱为准，记为当前账号。
 // 每次切换都由用户发起，"允许"也由用户自己点（DESIGN §2）。
@@ -22,13 +23,17 @@ public struct SwitchEnvironment: Sendable {
     public var startLogin: @Sendable () async throws -> any LoginSession
     /// 在这个邮箱的 Chrome profile 里打开网址（切到前台）
     public var openInChrome: @Sendable (URL, String) async throws -> Void
+    /// 切换时关掉 agy 自己打开的登录页；nil = 不关（没装 cua-driver，或者测试）
+    public var loginTabs: (any LoginTabClosing)?
 
     public init(runningApps: @escaping @Sendable () async -> [String],
                 startLogin: @escaping @Sendable () async throws -> any LoginSession,
-                openInChrome: @escaping @Sendable (URL, String) async throws -> Void) {
+                openInChrome: @escaping @Sendable (URL, String) async throws -> Void,
+                loginTabs: (any LoginTabClosing)? = nil) {
         self.runningApps = runningApps
         self.startLogin = startLogin
         self.openInChrome = openInChrome
+        self.loginTabs = loginTabs
     }
 
     /// 真实环境：真的 agy、真的 Chrome。
@@ -55,7 +60,8 @@ public struct SwitchEnvironment: Sendable {
                     "-na", "Google Chrome", "--args", "--profile-email=\(email)", url.absoluteString,
                 ])
                 guard result.exitCode == 0 else { throw WebQuotaError.chromeOpenFailed }
-            })
+            },
+            loginTabs: ChromeLoginTabCloser.live(runner: runner))
     }
 }
 
@@ -87,6 +93,9 @@ public final class AccountSwitch {
     public private(set) var step: Step = .ready
     /// 打开 Chrome 失败时的提示（这时可以用"复制链接"）
     public private(set) var openError: String?
+
+    /// 切换时，已经关掉了 agy 自己打开的那个登录页
+    public private(set) var closedAgyTab = false
 
     /// 登录成功的号是新加进账号表的（添加账号时）；原来就在表里时为 false
     public private(set) var addedNewAccount = false
@@ -124,6 +133,7 @@ public final class AccountSwitch {
         guard session == nil, !holdsLock else { return }
         closed = false
         openError = nil
+        closedAgyTab = false
         step = .checking
 
         let running = await environment.runningApps()
@@ -139,6 +149,11 @@ public final class AccountSwitch {
         holdsLock = true
         step = .starting
 
+        // 切换时：启动 agy 之前记下 Chrome 的标签页，之后才认得出 agy 新开的那个登录页
+        let loginTabs = target != nil ? environment.loginTabs : nil
+        let tabsBefore = await loginTabs?.snapshot()
+        guard !closed else { return }
+
         do {
             let session = try await environment.startLogin()
             if closed {
@@ -147,6 +162,11 @@ public final class AccountSwitch {
                 return
             }
             self.session = session
+            if let loginTabs, let tabsBefore {
+                // agy 自己在最近用过的 profile 里打开了登录页：关掉它，下面改在目标账号的 profile 里打开
+                closedAgyTab = await loginTabs.closeNewLoginTab(since: tabsBefore)
+                guard !closed else { return }
+            }
             step = .waitingForCode(session.url)
             if target != nil {
                 // 用户已经点了"切换"和"开始登录"，直接在目标账号的 profile 里打开（切到前台）
