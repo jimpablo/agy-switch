@@ -106,7 +106,8 @@ open -g -na "Google Chrome" --args --profile-email=<email> \
   - Buckets: `gemini-weekly`, `gemini-5h`, `3p-weekly`, `3p-5h`, each with `remaining_fraction`, `reset_time`, and an optional `disabled`.
   - `reset_time` of `1970-01-01T00:00:00Z` means "no reset time".
   - For the first ~0.4 s, `agent_state` is `authenticating` with no email even when logged in.
-- Stop agy with SIGTERM and wait (about 4 s). It shuts down the user's MCP child processes; SIGKILL would orphan them.
+- Stop agy with SIGTERM and let it exit normally (about 1–4 s). It shuts down the user's MCP child processes; SIGKILL would orphan them.
+  - The probe returns as soon as it has the data; agy exits in the background (`AgyExits`). The next agy probe, and a switch before it checks running apps, first wait for it (`waitUntilStopped` / `Dashboard.waitForAgyToExit`).
 - `agy -p "/usage" --output-format json` also works, but it has no email and takes 8–11 s.
 
 ### Login / switch

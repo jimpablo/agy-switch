@@ -297,6 +297,41 @@ private struct FakeAgy: AgyStatusReading {
     }
 }
 
+/// 本地 agy 刚查完额度、还在后台退出：记下"等它退完"发生的时刻。
+private struct ExitingAgy: AgyStatusReading {
+    let world: FakeWorld
+    func read(includeQuota: Bool) async throws -> AgyStatus { throw AgyStatusError.timedOut }
+    func waitUntilStopped() async { await world.record("agyExited") }
+}
+
+/// 切换前先等查额度的 agy 退完，再检查在运行的程序：否则正在退出的它会被当成"agy 命令行在运行"。
+@MainActor
+@Test func switchWaitsForQuotaAgyToExit() async throws {
+    let world = FakeWorld()
+    let data = AppData(directory: FileManager.default.temporaryDirectory
+        .appendingPathComponent("AgySwitchTests-\(UUID().uuidString)"))
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let dashboard = Dashboard(data: data, fetcher: NoFetcher(), agy: ExitingAgy(world: world),
+                              environment: DashboardEnvironment(now: { now }))
+    dashboard.addAccount(email: "bob@example.com")
+    let session = FakeSession(.success("bob@example.com"))
+    let flow = AccountSwitch(target: "bob@example.com", dashboard: dashboard, environment: SwitchEnvironment(
+        runningApps: {
+            await world.record("runningApps")
+            return []
+        },
+        startLogin: {
+            await world.startLogin()
+            return session
+        },
+        openInChrome: { url, email in await world.open(url, email) }))
+
+    await flow.start()
+
+    #expect(await world.events == ["agyExited", "runningApps", "startLogin", "open"])
+    await flow.cancel()
+}
+
 /// 登录添加成功后，顺便用 agy CLI 查一次这个号的额度。
 @MainActor
 @Test func addingRefreshesNewAccountThroughAgy() async throws {

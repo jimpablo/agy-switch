@@ -31,7 +31,7 @@ struct DashboardView: View {
                     }
                 }
             }
-            // 窗口出现时确认一次 agy 现在登录的是谁（只看邮箱，约 5 秒）
+            // 窗口出现时确认一次 agy 现在登录的是谁（只看邮箱，约 1 秒）
             .task { await dashboard.checkCurrentAccount() }
     }
 

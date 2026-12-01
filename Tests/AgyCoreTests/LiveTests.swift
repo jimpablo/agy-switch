@@ -44,13 +44,22 @@ private let liveStatus = ProcessInfo.processInfo.environment["AGY_LIVE_STATUS"] 
 func liveAgyStatusProbe() async throws {
     let probe = try AgyStatusProbe.live()
 
+    func seconds(since start: Date) -> String { String(format: "%.1f", Date().timeIntervalSince(start)) }
+
     var started = Date()
     let identity = try await probe.read(includeQuota: false)
-    print("只认账号：用时 \(String(format: "%.1f", Date().timeIntervalSince(started))) 秒；邮箱已取得：\(!identity.email.isEmpty)")
+    print("只认账号：用时 \(seconds(since: started)) 秒；邮箱已取得：\(!identity.email.isEmpty)")
+    // 拿到数据就返回了，agy 在后台退出
+    started = Date()
+    await probe.waitUntilStopped()
+    print("  之后 agy 在后台退出：又用了 \(seconds(since: started)) 秒")
 
     started = Date()
     let status = try await probe.read(includeQuota: true)
-    print("账号 + 额度：用时 \(String(format: "%.1f", Date().timeIntervalSince(started))) 秒；两次邮箱一致：\(status.email == identity.email)")
+    print("账号 + 额度：用时 \(seconds(since: started)) 秒；两次邮箱一致：\(status.email == identity.email)")
+    started = Date()
+    await probe.waitUntilStopped()
+    print("  之后 agy 在后台退出：又用了 \(seconds(since: started)) 秒")
     let snapshot = try #require(status.snapshot)
     for group in snapshot.groups {
         for window in group.windows {

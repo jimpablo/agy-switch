@@ -148,6 +148,7 @@ func probeReadsEmailAndQuota() async throws {
     #expect(snapshot.source == .agyCLI)
     #expect(snapshot.fetchedAt == Date(timeIntervalSince1970: 1_796_000_000))   // 取整到秒
     #expect(snapshot.groups.count == 2)
+    await probe.waitUntilStopped()
     #expect(!isAlive(try fakePID(in: folder)))   // agy 已经被结束
 }
 
@@ -161,6 +162,7 @@ func probeReadsEmailOnly() async throws {
     let status = try await probe.read(includeQuota: false)
 
     #expect(status == AgyStatus(email: "alice@example.com", snapshot: nil))
+    await probe.waitUntilStopped()
     #expect(!isAlive(try fakePID(in: folder)))
 }
 
@@ -202,10 +204,66 @@ func probeTimesOut() async throws {
     await #expect(throws: AgyStatusError.timedOut) {
         try await probe.read(includeQuota: true)
     }
+    await probe.waitUntilStopped()
     // 没有 pid 文件 = 测试并行跑得慢，假 agy 还没来得及记下 pid 就被结束了，也算已经结束
     if let pid = try? fakePID(in: folder) {
         #expect(!isAlive(pid))
     }
+}
+
+/// 拿到数据就返回，不等 agy 退出；agy 在后台正常退出（SIGTERM），之后才删临时文件夹。
+/// 下一次读取会先等上一个 agy 退完。
+@Test(.timeLimit(.minutes(1)))
+func probeReturnsBeforeAgyExits() async throws {
+    let folder = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    // 和真的 agy 一样，收到 SIGTERM 后要过一会儿才退出（真的约 4 秒，这里 1 秒）。
+    // sleep 放到后台再 wait：sh 只有在 wait 时才能马上处理信号
+    let probe = AgyStatusProbe(executable: try fakeAgy(in: folder, """
+        pwd > '\(folder.path)/cwd'
+        trap 'kill $!; sleep 1; exit 0' TERM
+        printf '%s' '{"agent_state":"idle","email":"alice@example.com"}' > "$AGYSWITCH_STATUS_FILE"
+        sleep 30 &
+        wait
+        """))
+
+    let status = try await probe.read(includeQuota: false)
+
+    #expect(status.email == "alice@example.com")
+    let pid = try fakePID(in: folder)
+    let temporary = try String(contentsOf: folder.appendingPathComponent("cwd"), encoding: .utf8)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    #expect(isAlive(pid))   // 还在退出
+    #expect(FileManager.default.fileExists(atPath: temporary))   // agy 退出前还会写日志，先不删
+
+    await probe.waitUntilStopped()
+    #expect(!isAlive(pid))
+    #expect(!FileManager.default.fileExists(atPath: temporary))
+}
+
+/// 调用方被取消（比如关掉了窗口）：agy 照样正常退出，不会因为等待被打断而直接 SIGKILL。
+@Test(.timeLimit(.minutes(1)))
+func cancelledReadStillStopsAgyGently() async throws {
+    let folder = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    // 正常退出时记下 "term"；被 SIGKILL 就来不及记
+    let probe = AgyStatusProbe(executable: try fakeAgy(in: folder, """
+        trap 'kill $!; sleep 0.5; echo term > "\(folder.path)/exit"; exit 0' TERM
+        sleep 30 &
+        wait
+        """))
+
+    let reading = Task { try await probe.read(includeQuota: true) }
+    // 等假 agy 启动、记下 pid，再取消
+    while (try? fakePID(in: folder)) == nil {
+        try await Task.sleep(for: .milliseconds(50))
+    }
+    reading.cancel()
+    _ = await reading.result
+
+    await probe.waitUntilStopped()
+    #expect(!isAlive(try fakePID(in: folder)))
+    #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("exit").path))
 }
 
 @Test func probeReportsMissingAgy() async throws {

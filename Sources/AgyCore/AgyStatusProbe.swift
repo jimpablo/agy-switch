@@ -6,7 +6,9 @@ import Foundation
 // - `--log-file`（agy 官方参数）：这次启动的运行日志写进我们的临时文件夹，用完和它一起删掉，
 //   不在 agy 自己的日志目录（~/.gemini/antigravity-cli/log/）里越积越多（用户决定，2026-12-01）。
 //   只启动、不发消息，不会生成会话记录（实测：前后都是同样多条）。
-// - 不需要在终端里输入任何东西：拿到数据后结束 agy（等它正常退出，约 4 秒）。
+// - 不需要在终端里输入任何东西：拿到数据后结束 agy。
+// - 拿到数据就返回，不等 agy 退出：它正常退出还要约 4 秒，界面不用跟着等（2026-12-01）。
+//   退出在后台进行（AgyExits）；下一次启动 agy 之前先等它退完，同一时间只有一个我们启动的 agy。
 // - `-p` 模式不会调用 statusLine（2026-11-30 实测），所以必须是交互模式，而交互模式要求 stdin/stdout 是终端。
 
 public struct AgyStatusProbe: AgyStatusReading {
@@ -23,35 +25,54 @@ public struct AgyStatusProbe: AgyStatusReading {
     /// 一直这样超过这个时间，才算没登录
     var loginGrace: Duration = .seconds(5)
     var now: @Sendable () -> Date = { Date() }
+    /// 正在后台退出的 agy。复制这个 struct 时共用同一个（actor 是引用类型）
+    let exits = AgyExits()
 
     public static func live() throws -> AgyStatusProbe {
         AgyStatusProbe(executable: try AgyLogin.locate())
     }
 
     public func read(includeQuota: Bool) async throws -> AgyStatus {
+        // 上一个 agy 可能还在退出：等它退完再启动新的
+        await exits.wait()
+
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("AgySwitch-status-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
         let statusFile = folder.appendingPathComponent("status.json")
         let logFile = folder.appendingPathComponent("agy.log")
 
         var environment = ProcessInfo.processInfo.environment
         environment[Self.fileVariable] = statusFile.path
         environment["TERM"] = "xterm-256color"   // 从 Finder 打开的 App 没有 TERM
-        let terminal = try PseudoTerminalProcess.launch(
-            executable: executable, arguments: ["--settings", Self.settings, "--log-file", logFile.path],
-            environment: environment, directory: folder)
+        let terminal: PseudoTerminalProcess
+        do {
+            terminal = try PseudoTerminalProcess.launch(
+                executable: executable, arguments: ["--settings", Self.settings, "--log-file", logFile.path],
+                environment: environment, directory: folder)
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            throw error
+        }
 
-        // 不论结果如何，都要结束 agy 再返回
         let result: Result<AgyStatus, any Error>
         do {
             result = .success(try await waitForStatus(in: statusFile, terminal: terminal, includeQuota: includeQuota))
         } catch {
             result = .failure(error)
         }
-        await terminal.stop()
+        // 不论结果如何都要结束 agy，但不等它：在后台等它正常退出，再删临时文件夹（agy 退出前还会写日志）。
+        // 放在单独的任务里还有一个好处：调用方被取消（比如关掉了窗口）也不影响，
+        // 不会因为等待被打断而直接 SIGKILL、留下用户的 MCP 子进程。
+        await exits.add {
+            await terminal.stop()
+            try? FileManager.default.removeItem(at: folder)
+        }
         return try result.get()
+    }
+
+    public func waitUntilStopped() async {
+        await exits.wait()
     }
 
     /// 每隔一会儿读一次临时文件，直到拿到需要的数据。
@@ -81,6 +102,25 @@ public struct AgyStatusProbe: AgyStatusReading {
             waited += interval
         }
         throw AgyStatusError.timedOut
+    }
+}
+
+/// 在后台退出的 agy。新的退出排在上一个后面；wait() 等它们全部做完。
+/// actor：add 和 wait 可能同时从不同的任务调用，actor 保证 last 不会被同时读写。
+actor AgyExits {
+    private var last: Task<Void, Never>?
+
+    func add(_ work: @escaping @Sendable () async -> Void) {
+        let previous = last
+        // 新建的 Task 不继承调用方的取消状态：调用方被取消了，退出也照常做完
+        last = Task {
+            await previous?.value
+            await work()
+        }
+    }
+
+    func wait() async {
+        await last?.value
     }
 }
 

@@ -92,7 +92,7 @@ public final class Dashboard {
     public private(set) var isSwitching = false
     /// 当前登录的账号；还没确认过时为 nil
     public private(set) var current: CurrentAccount?
-    /// 正在确认 agy 当前登录的是谁（启动时，约 5 秒）。此时刷新和切换都要等
+    /// 正在确认 agy 当前登录的是谁（启动时，约 1 秒）。此时刷新和切换都要等
     public private(set) var isCheckingCurrent = false
     /// 没能确认 agy 当前登录的是谁时的提示
     public private(set) var currentCheckError: String?
@@ -155,6 +155,12 @@ public final class Dashboard {
         } catch {
             currentCheckError = "没能确认 agy 当前登录的账号：\(QuotaDisplay.message(for: error))"
         }
+    }
+
+    /// 等查额度时启动的 agy 全部退出。查完就显示结果，agy 在后台退出（约 4 秒）；
+    /// 切换账号前要等它退完，否则会被当成"agy 命令行在运行"，两个 agy 也不该同时在跑。
+    public func waitForAgyToExit() async {
+        await agy?.waitUntilStopped()
     }
 
     /// 记下 agy 现在登录的号；和原来一样就不动（保留原来的时间）。

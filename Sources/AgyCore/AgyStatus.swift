@@ -35,7 +35,15 @@ public struct AgyStatus: Sendable, Equatable {
 /// 读取 agy 当前状态的接口。真实实现是 AgyStatusProbe；测试时用假的。
 public protocol AgyStatusReading: Sendable {
     /// includeQuota 为 false 时只确认登录的是谁（约 0.5 秒），不等额度。
+    /// 拿到数据就返回；agy 在后台正常退出（约 4 秒），用 waitUntilStopped() 等它退完。
     func read(includeQuota: Bool) async throws -> AgyStatus
+    /// 等之前启动的 agy 全部退出。再启动 agy 之前要等（比如切换账号：否则会把正在退出的它当成"agy 在运行"）
+    func waitUntilStopped() async
+}
+
+extension AgyStatusReading {
+    /// 默认没有在后台退出的 agy（测试用的假 agy）
+    public func waitUntilStopped() async {}
 }
 
 /// statusLine JSON 里用到的部分，以及怎么把它变成额度快照。

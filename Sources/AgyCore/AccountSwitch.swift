@@ -142,6 +142,9 @@ public final class AccountSwitch {
             step = .busy
             return
         }
+        // 刚查过当前号的额度时，那个 agy 可能还在后台退出（约 4 秒）：等它退完，免得被当成用户开着的 agy
+        await dashboard.waitForAgyToExit()
+        guard !closed else { return }
         let running = await environment.runningApps()
         guard !closed else { return }
         guard running.isEmpty else {
