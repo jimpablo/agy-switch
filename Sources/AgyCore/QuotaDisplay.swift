@@ -108,12 +108,12 @@ public enum QuotaDisplay {
         }
     }
 
-    /// 4 条额度。顺序是用户定的：每组先 5h 再 weekly（和官方页面相反）。
+    /// 4 条额度，顺序和官方 agy 一致：每组先 weekly 再 5h。
     public static let columns: [Column] = [
-        Column(group: "Gemini Models", kind: .fiveHour),
         Column(group: "Gemini Models", kind: .weekly),
-        Column(group: "Claude and GPT models", kind: .fiveHour),
+        Column(group: "Gemini Models", kind: .fiveHour),
         Column(group: "Claude and GPT models", kind: .weekly),
+        Column(group: "Claude and GPT models", kind: .fiveHour),
     ]
 
     // MARK: - 失败原因

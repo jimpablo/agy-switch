@@ -49,7 +49,7 @@ xcodebuild -project App/AgySwitch.xcodeproj -scheme AgySwitch build   # the app
   - Refresh-all is strictly sequential, in adding order (user decision, DESIGN §4). Never parallelize it.
   - Refresh and switch are mutually exclusive (`beginSwitch` / `endSwitch`), because the quota probe identifies its tab as "the new tab".
 - `EmailInput`: cleans a manually typed email (full-width `＠` / `。` from the Pinyin input method, whitespace, case) and checks its format. Users often type with a Chinese input method enabled.
-- `QuotaDisplay`: pure display formatting (remaining text, the 4 columns in the user's order `Gemini 5h`, `Gemini weekly`, `Claude/GPT 5h`, `Claude/GPT weekly`, tier, countdown, age, error messages). No sorting (user decision): accounts are shown in adding order.
+- `QuotaDisplay`: pure display formatting (remaining text, the 4 columns in the official agy order `Gemini weekly`, `Gemini 5h`, `Claude/GPT weekly`, `Claude/GPT 5h`, tier, countdown, age, error messages). No sorting (user decision): accounts are shown in adding order.
 - Switch flow:
   - `AgyLogin`: keeps `agy acp --login` running and parses its output. Tests use a fake `agy` shell script.
   - `AccountSwitch` (`@MainActor @Observable`): check conflicting apps → start login → submit code → `Dashboard.recordLogin`.

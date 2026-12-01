@@ -87,9 +87,9 @@ func showsQueryAge(secondsAgo: TimeInterval, text: String) {
 
 // MARK: - 4 条额度
 
-/// 顺序（用户决定）：每组先 5h 再 weekly。
-@Test func columnsFollowUserOrder() {
-    #expect(QuotaDisplay.columns.map(\.label) == ["Gemini 5h", "Gemini weekly", "Claude/GPT 5h", "Claude/GPT weekly"])
+/// 顺序和官方 agy 一致：每组先 weekly 再 5h。
+@Test func columnsFollowOfficialOrder() {
+    #expect(QuotaDisplay.columns.map(\.label) == ["Gemini weekly", "Gemini 5h", "Claude/GPT weekly", "Claude/GPT 5h"])
 }
 
 @Test func columnFindsItsWindow() {
@@ -99,8 +99,8 @@ func showsQueryAge(secondsAgo: TimeInterval, text: String) {
         QuotaGroup(name: "Claude and GPT models", windows: [weekly, fiveHour]),
     ])
 
-    #expect(QuotaDisplay.columns[2].window(in: claudeOnly) == fiveHour)
-    #expect(QuotaDisplay.columns[3].window(in: claudeOnly) == weekly)
+    #expect(QuotaDisplay.columns[2].window(in: claudeOnly) == weekly)
+    #expect(QuotaDisplay.columns[3].window(in: claudeOnly) == fiveHour)
     #expect(QuotaDisplay.columns[0].window(in: claudeOnly) == nil)   // 页面上没有这一组
     #expect(QuotaDisplay.columns[0].window(in: nil) == nil)          // 还没查过
 }
