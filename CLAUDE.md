@@ -19,18 +19,24 @@ The default toolchain is Xcode 27.2 (Swift 6.4.2) via `xcode-select`. If Swift T
 swift build
 swift test                                   # all tests (Swift Testing: @Test / #expect, not XCTest)
 swift test --filter snapshotSurvivesJSONRoundTrip   # single test by name
-swift run agyq                               # CLI entry point
+AGY_LIVE_EMAIL=<email> swift test --filter liveWebQuotaProbe   # opt-in: really opens Chrome
 ```
 
 ## Architecture
 
-- **`AgyCore`** (library) holds all logic with no UI. It is shared by the `agyq` CLI and by the menubar app. The app will be an Xcode project that depends on this package; it does not exist yet (roadmap step 4).
-- **`agyq`** is the **read-only** interface for coding agents (Claude Code, Codex, Grok Build, ZCode), exposed via a SKILL.md. It must never expose account switching.
+- **`AgyCore`** (library) holds all logic with no UI, so it can be tested without the app. The app will be an Xcode project that depends on this package; it does not exist yet (roadmap step 4).
+- The app is a regular window app with an account dashboard, not a menu bar extra (user decision).
+- There is no CLI or agent interface. The planned `agyq` + SKILL.md was dropped (DESIGN §7).
 - `Models.swift`:
   - `Account` stores only `email` + `tier`. There is deliberately no Chrome profile field.
   - `QuotaSnapshot` → `QuotaGroup` → `QuotaWindow`.
   - Synthesized `Codable` omits nil keys; dates are ISO 8601.
-- Planned modules (DESIGN §5): `QuotaPageParser` (pure, fixture-tested), `PageReader` protocol + `CuaDriverPageReader`, `WebQuotaProbe`, `AgyUsageProbe`, `AccountStore`, `SnapshotStore`. Data lives in `~/Library/Application Support/AgySwitch/`.
+- Web quota pipeline:
+  - `QuotaPageParser`: page elements → quota (pure, fixture-tested).
+  - `ChromeWindowState`: cua-driver elements → tabs + web content.
+  - `CommandRunner` / `ProcessRunner`, `CuaDriverClient`: run `cua-driver call …`.
+  - `WebQuotaProbe` (+ `QuotaBrowser` protocol, `ChromeBrowser`): the open → read → close flow, tested against a simulated Chrome.
+- Still planned (DESIGN §5): `AgyUsageProbe`, `AccountStore`, `SnapshotStore`, plus the lock and cooldowns. Data lives in `~/Library/Application Support/AgySwitch/`.
 
 ### Quota sources
 
@@ -45,10 +51,11 @@ open -g -na "Google Chrome" --args --profile-email=<email> \
 2. Read the page via `cua-driver call get_window_state` with `tree_format: "elements"`. An element belongs to the web content only if its `parent_index` chain reaches the AXWebArea.
    - Do NOT judge by `depth` or by markdown indentation. Both trees omit containers, and both put the tab strip inside the web area's range.
    - Skip an AXStaticText whose parent is an AXHeading or AXLink; it repeats the parent's text.
-   - Reject results that contain AXRadioButton, AXMenuBar, AXMenuBarItem or AXTabGroup. AXMenuItem can be page content.
+   - Cross-check: every element counted as web content must also have `in_web_content: true`, or the read is rejected. Do not reject by role: web pages contain AXRadioButton too.
    - Only the settings panel counts as "ready". The first visit of a profile may not open it, so reopen once.
 3. Close only our own tab by pressing its tab-strip "Close" button. Never use Cmd+W.
-   - Our tab is the one tab title that wasn't there before `open`. Strip the ` - Memory usage …` suffix before comparing.
+   - Our tab is the one tab title that wasn't there before `open` (if several differ, the selected one). Strip the ` - Memory usage …` suffix before comparing.
+   - Only press Close if the tab title contains "antigravity".
    - The button is the AXButton "Close" whose `parent_index` is the tab (AXRadioButton, subrole AXTabButton).
 4. Parse English text only:
    - group headings `Gemini Models` and `Claude and GPT models`;
@@ -94,8 +101,7 @@ Results:
 - Refresh guards:
   - web: at most once per minute per account;
   - CLI: at most once per 10 s;
-  - refresh-all: wait 3–5 s between accounts;
-  - `agyq`: return the cache unless it is older than 15 min.
+  - refresh-all: wait 3–5 s between accounts.
 
 ## cua-driver gotchas (0.69.0, run as `cua-driver call <tool> '<json>'`)
 

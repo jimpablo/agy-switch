@@ -12,6 +12,11 @@ v1 只做两件事：
 
 明确**不做**：自动刷新、低额度提醒、额度用完自动切换。
 
+**形态（用户决定，2026-11-30）**：
+
+- 普通的窗口 App：打开后是一个看板，所有账号一目了然。**不做**菜单栏托盘。
+- **不提供 agent 接口**：原计划的 `agyq` 命令行 + SKILL.md 取消。额度只在 App 里查，不交给 agent（agent 驱动浏览器查询不稳定，也没有必要）。
+
 ## 2. 合规与安全规则（硬性，不可配置）
 
 - 不读、不复制、不写入任何 OAuth token、Keychain 条目、agy 的凭据文件。
@@ -71,7 +76,6 @@ v1 只做两件事：
 | App 里手动刷新某个号（网页） | 每次都真的去查；同一个号 1 分钟内重复点，直接显示刚才的结果 |
 | App 里手动刷新当前登录的号（本地 agy） | 每次都真的去查；10 秒内重复点，直接显示刚才的结果（只为防止连点） |
 | 刷新全部 | 逐个查，每个号之间间隔 3–5 秒 |
-| agent 调用 `agyq` | 默认返回缓存（附查询时间），缓存超过 15 分钟才真的去查；`--fresh` 也受上面的最小间隔限制 |
 
 v1 不做自动刷新。以后可以在设置里加一个开关："当前登录的号定时自动刷新"（本地 agy，不消耗额度）。
 
@@ -88,8 +92,7 @@ AgyCore（Swift Package，纯逻辑 + 对外部程序的调用）
   ├ AgyUsageProbe   本地 agy -p "/usage"
   └ SnapshotStore   快照存储
 
-agyq（命令行）  给终端和 agent 用，只读
-AgySwitch.app   菜单栏界面（第 4 步再建）
+AgySwitch.app   窗口 App（看板），第 4 步再建
 ```
 
 - 页面读取在 v1 交给 cua-driver 执行（依赖 CuaDriver.app 在后台运行，系统权限挂在它身上，本工具无需申请权限）。
@@ -172,17 +175,10 @@ AgySwitch.app   菜单栏界面（第 4 步再建）
 - 账号表里的 `tier` 是最终采用的等级：还没设置时，用第一次查额度识别出的等级自动填入；用户手动改过以后以用户为准。
 - 账号表的等级和最新快照识别出的等级不一致时，界面给出提示（例如订阅等级变了），但不自动覆盖。
 
-## 7. 给 agent 的接口（只读）
+## 7. ~~给 agent 的接口~~（已取消）
 
-```
-agyq accounts --json
-agyq quota --account <邮箱|别名> [--fresh] --json
-agyq quota --all --json
-```
-
-- 结果都带 `fetchedAt` 与 `ageSeconds`。
-- 通过一份 `SKILL.md` 软链接到 Claude Code / Codex / Grok Build / ZCode 的 skills 目录。
-- 不提供切换账号的命令。
+用户决定（2026-11-30）：不做 `agyq` 命令行和 SKILL.md，额度只在 App 里查。
+由此简化：只有 App 一个进程会查额度，全局锁不需要跨进程；"agent 调用返回 15 分钟缓存"的规则也不再需要。
 
 ## 8. 添加账号与切换账号
 
@@ -239,11 +235,12 @@ agyq quota --all --json
 
 1. 项目骨架、数据模型、设计文档 ✅
 2. 页面文字解析器 + 单元测试（用实测内容脱敏后的样例）✅
-3. 用 `cua-driver call` 实现 WebQuotaProbe ← 下一步
-4. 菜单栏 App（Xcode 工程）
-5. `agyq` 命令行 + SKILL.md
-6. 切换流程
-7. （可选）用 Swift 自己实现页面读取，替换 cua-driver
+3. 用 `cua-driver call` 实现 WebQuotaProbe ✅（全局锁、冷却时间放到第 4 步，由 App 负责）
+4. 窗口 App（Xcode 工程）：账号看板 ← 下一步
+5. 切换流程
+6. （可选）用 Swift 自己实现页面读取，替换 cua-driver
+
+~~`agyq` 命令行 + SKILL.md~~：已取消（见第 7 节）。
 
 ## 10. 实测记录（2026-11-30，cua-driver 0.69.0）
 
@@ -306,6 +303,11 @@ agyq quota --all --json
   - **token 只在下一次读取之前有效**：读取后又在同一个 session 里调用了一次 `get_window_state`，再用之前的 token 点击，标签页没有关闭；改为读取后立即点击就成功了。返回里也有 `invalidated_snapshot_ids` 字段。
   - 点击返回 `"effect": "unverifiable"`，要重新读取，确认标签页（或窗口）已经消失。窗口里只有这一个标签页时，整个窗口一起关闭。
 - 耗时：约 3 秒出现新标签页，约 11 秒设置面板就绪。
+- ~~防漏检查按角色拦截（AXRadioButton、AXMenuBar……）~~ **会误报**：打开前要读取所有 Chrome 窗口，用户另一个窗口里的网页本身含有 AXRadioButton（网页的单选框、选项卡也用这个角色），查询还没开始就失败了。
+  **改为交叉核对**：顺着 `parent_index` 算进内容区的每个元素，cua-driver 的 `in_web_content` 也必须是 true，否则判定失败。
+  同理，网页里的 ARIA 选项卡可能也是 AXRadioButton + AXTabButton，认浏览器标签页时要排除网页内容里的。
+- 认出新标签页时，别的标签页可能恰好改了标题（比如未读数变了），按标题比较会多出不止一个。此时取其中正在显示（`selected`）的那个；关闭前还要求标题里含 "antigravity"，万一认错也不会关掉用户的标签页。
+- **Swift 实现（WebQuotaProbe）实测**：一个 5x 号（该 profile 没有窗口，走新开窗口这条路）用时 9.4 秒，读到的额度与脚本一致，等级识别正确，标签页确认已关闭。"在已有窗口里新开标签页"这条路目前只有模拟测试。
 
 ### 登录 / 登出实测（2026-11-30，agy 1.5.20，Antigravity.app 2.36.0）
 
