@@ -42,7 +42,10 @@ open -g -na "Google Chrome" --args --profile-email=<email> \
 ```
 
 1. Chrome picks the profile itself. An unknown email is silently ignored and the page opens in the last-used profile, so always verify the email shown on the page.
-2. Read the page via `cua-driver call get_window_state` (`tree_format: "elements"`). Keep only AXWebArea descendants: the output has `depth` in DFS order, not `parent_index`.
+2. Read the page via `cua-driver call get_window_state` using the default **markdown** tree. Take the AXWebArea subtree by indentation.
+   - Do NOT use `tree_format: "elements"` + `depth`: it omits intermediate containers, and the tab strip leaked into the results once.
+   - Reject results that contain AXRadioButton, AXMenuBar or AXMenuBarItem. AXMenuItem can be page content.
+   - Only the settings panel counts as "ready". The first visit of a profile may not open it, so reopen once.
 3. Close only our own tab by pressing its tab-strip "Close" button. Never use Cmd+W.
 4. Parse English text only:
    - group headings `Gemini Models` and `Claude and GPT models`;
