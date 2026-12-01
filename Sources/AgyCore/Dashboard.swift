@@ -1,0 +1,222 @@
+import Foundation
+import Observation
+
+// 看板的"大脑"（视图模型）：管理账号表和快照，决定能不能刷新，记录每一行的状态。
+// SwiftUI 界面只负责把它显示出来。放在 AgyCore 里，所有规则都能用 swift test 测试。
+//
+// 刷新规则（DESIGN §4 频率保护）：
+// - 同一时间只查一个号；
+// - 同一个号 1 分钟内重复点，直接用上次的结果；
+// - 刷新全部：逐个查，两次查询之间随机等 3–5 秒，绝不并行（用户决定：尽可能安全）。
+
+/// 查一个账号额度的接口。真实实现是网页查询（WebQuotaProbe）；测试时用假的。
+public protocol QuotaFetching: Sendable {
+    func fetch(email: String) async throws -> WebQuotaResult
+}
+
+extension WebQuotaProbe: QuotaFetching {}
+
+/// 每一行（每个账号）现在的状态。
+public enum RowStatus: Equatable, Sendable {
+    case idle
+    /// 在"刷新全部"里排队
+    case waiting
+    case refreshing
+    /// 查询失败；保留上一次的结果，并显示原因
+    case failed(String)
+    /// 额度已更新，但没能确认关掉打开的标签页，请用户手动关
+    case tabLeftOpen
+}
+
+/// 点一次刷新的结果。
+public enum RefreshOutcome: Equatable, Sendable {
+    case fetched
+    /// 1 分钟内刚查过，直接用上次的结果
+    case recent
+    /// 正在查别的号（同一时间只查一个）
+    case busy
+    case failed
+}
+
+/// "刷新全部"的进度。
+public struct RefreshProgress: Equatable, Sendable {
+    public let done: Int
+    public let total: Int
+}
+
+/// 时间、等待、间隔都可以替换：测试里时间固定、不真的等。
+public struct DashboardEnvironment: Sendable {
+    public var now: @Sendable () -> Date
+    public var sleep: @Sendable (Duration) async throws -> Void
+    /// 刷新全部时，两次查询之间的间隔
+    public var spacing: @Sendable () -> Duration
+
+    public init(
+        now: @escaping @Sendable () -> Date = { Date() },
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        spacing: @escaping @Sendable () -> Duration = { .milliseconds(Int.random(in: 3_000...5_000)) }
+    ) {
+        self.now = now
+        self.sleep = sleep
+        self.spacing = spacing
+    }
+}
+
+/// @MainActor：所有状态只在主线程上读写，界面可以直接显示，不会有并发冲突。
+/// @Observable：状态一变，用到它的 SwiftUI 界面自动刷新。
+@MainActor
+@Observable
+public final class Dashboard {
+    /// 同一个号多久之内不重复查
+    public static let cooldown: TimeInterval = 60
+
+    public private(set) var accounts = AccountList()
+    public private(set) var snapshots = SnapshotList()
+    public private(set) var refreshAllProgress: RefreshProgress?
+    /// 正在刷新（单个或全部）。此时其他刷新按钮应该禁用
+    public private(set) var isRefreshing = false
+    /// 存盘失败时的提示
+    public private(set) var storageError: String?
+    private var statuses: [String: RowStatus] = [:]
+
+    // @ObservationIgnored：这些变化不需要让界面刷新
+    @ObservationIgnored private let data: AppData
+    @ObservationIgnored private let fetcher: any QuotaFetching
+    @ObservationIgnored private let environment: DashboardEnvironment
+    @ObservationIgnored private var cancelRequested = false
+
+    public init(data: AppData, fetcher: any QuotaFetching, environment: DashboardEnvironment = DashboardEnvironment()) {
+        self.data = data
+        self.fetcher = fetcher
+        self.environment = environment
+    }
+
+    /// 用真实的数据文件夹和网页查询。
+    public static func live() throws -> Dashboard {
+        Dashboard(data: try AppData.standard(), fetcher: try WebQuotaProbe.live())
+    }
+
+    /// 读取存盘的账号表和快照。文件损坏时抛出错误（不当成空表，免得之后的保存把它覆盖掉）。
+    public func load() throws {
+        accounts = try data.accounts.load() ?? AccountList()
+        snapshots = try data.snapshots.load() ?? SnapshotList()
+    }
+
+    public func status(of email: String) -> RowStatus {
+        statuses[AccountList.normalize(email)] ?? .idle
+    }
+
+    // MARK: - 刷新
+
+    @discardableResult
+    public func refresh(_ email: String) async -> RefreshOutcome {
+        guard !isRefreshing else { return .busy }
+        isRefreshing = true
+        defer { isRefreshing = false }
+        return await refreshOne(email)
+    }
+
+    /// 刷新全部：按 order 的顺序（默认按添加顺序）逐个查。界面传入当前的排序，最关心的号最先更新。
+    public func refreshAll(order: [String]? = nil) async {
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        cancelRequested = false
+        let emails = (order ?? accounts.accounts.map(\.email))
+            .map(AccountList.normalize)
+            .filter { accounts.account(for: $0) != nil }
+        defer {
+            isRefreshing = false
+            refreshAllProgress = nil
+            // 取消后，还在排队的恢复成普通状态
+            for email in emails where statuses[email] == .waiting {
+                statuses[email] = .idle
+            }
+        }
+
+        for email in emails {
+            statuses[email] = .waiting
+        }
+        refreshAllProgress = RefreshProgress(done: 0, total: emails.count)
+
+        var queriedBefore = false
+        for (index, email) in emails.enumerated() {
+            if cancelRequested { break }
+            if !isRecent(email) {
+                // 只在两次真正的查询之间等待：跳过的号不需要间隔
+                if queriedBefore {
+                    try? await environment.sleep(environment.spacing())
+                    if cancelRequested { break }
+                }
+                await refreshOne(email)
+                queriedBefore = true
+            } else {
+                statuses[email] = .idle
+            }
+            refreshAllProgress = RefreshProgress(done: index + 1, total: emails.count)
+        }
+    }
+
+    /// 取消刷新全部：查完当前这个号就停下。
+    public func cancelRefreshAll() {
+        cancelRequested = true
+    }
+
+    @discardableResult
+    private func refreshOne(_ email: String) async -> RefreshOutcome {
+        let email = AccountList.normalize(email)
+        guard accounts.account(for: email) != nil else { return .failed }
+        if isRecent(email) {
+            statuses[email] = .idle
+            return .recent
+        }
+
+        statuses[email] = .refreshing
+        do {
+            let result = try await fetcher.fetch(email: email)
+            snapshots.record(result.snapshot)
+            accounts.fillTier(from: result.snapshot)
+            save()
+            statuses[email] = result.closedOwnTab ? .idle : .tabLeftOpen
+            return .fetched
+        } catch {
+            statuses[email] = .failed(QuotaDisplay.message(for: error))
+            return .failed
+        }
+    }
+
+    private func isRecent(_ email: String) -> Bool {
+        guard let last = snapshots.latest(for: email) else { return false }
+        return environment.now().timeIntervalSince(last.fetchedAt) < Self.cooldown
+    }
+
+    // MARK: - 账号
+
+    /// 添加账号（以后由第一次登录成功时调用，DESIGN §8）。
+    public func addAccount(email: String) {
+        if accounts.add(email: email) {
+            save()
+        }
+    }
+
+    public func removeAccount(email: String) {
+        accounts.remove(email: email)
+        snapshots.remove(email: email)
+        statuses[AccountList.normalize(email)] = nil
+        save()
+    }
+
+    public func setTier(_ tier: Tier?, for email: String) {
+        accounts.setTier(tier, for: email)
+        save()
+    }
+
+    private func save() {
+        do {
+            try data.accounts.save(accounts)
+            try data.snapshots.save(snapshots)
+            storageError = nil
+        } catch {
+            storageError = "保存失败：\(error.localizedDescription)"
+        }
+    }
+}

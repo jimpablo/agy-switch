@@ -29,10 +29,10 @@ enum WebQuotaError: Error, Equatable, Sendable {
     case page(QuotaPageError)
 }
 
-struct WebQuotaResult: Sendable, Equatable {
-    let snapshot: QuotaSnapshot
+public struct WebQuotaResult: Sendable, Equatable {
+    public let snapshot: QuotaSnapshot
     /// 是否确认关掉了自己的标签页。false 时界面要提示用户手动关掉
-    let closedOwnTab: Bool
+    public let closedOwnTab: Bool
 }
 
 struct WebQuotaProbe: Sendable {

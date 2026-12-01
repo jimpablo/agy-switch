@@ -37,7 +37,9 @@ AGY_LIVE_EMAIL=<email> swift test --filter liveWebQuotaProbe   # opt-in: really 
   - `CommandRunner` / `ProcessRunner`, `CuaDriverClient`: run `cua-driver call …`.
   - `WebQuotaProbe` (+ `QuotaBrowser` protocol, `ChromeBrowser`): the open → read → close flow, tested against a simulated Chrome.
 - `Storage.swift`: `AccountList` and `SnapshotList` are plain values; `JSONFile` saves them atomically to `~/Library/Application Support/AgySwitch/` (`AppData`).
-- Still planned: the refresh coordinator (lock, cooldowns, refresh-all spacing), display formatting, the app itself, then `AgyUsageProbe` and the switch flow.
+- `Dashboard` (`@MainActor @Observable` view model): accounts, snapshots, per-row status, refresh rules. Refresh-all is strictly sequential (user decision, DESIGN §4); never parallelize it.
+- `QuotaDisplay`: pure display formatting (remaining text, countdown, age, sorting, error messages).
+- Still planned: the Xcode app itself, then `AgyUsageProbe` and the switch flow.
 
 ### Quota sources
 
