@@ -1,7 +1,7 @@
 import AgyCore
 import SwiftUI
 
-/// 看板：顶部工具栏 + 每个账号一行，按添加顺序（DESIGN §1 "看板界面"）。
+/// 看板：顶部工具栏 + 表头 + 每个账号一行，按用户排好的顺序（可以拖动调整，DESIGN §1 "看板界面"）。
 /// 这里只负责显示；刷新和切换的规则都在 AgyCore 里。
 struct DashboardView: View {
     let dashboard: Dashboard
@@ -13,7 +13,7 @@ struct DashboardView: View {
 
     var body: some View {
         content
-            .frame(minWidth: 1_160, minHeight: 360)
+            .frame(minWidth: 1_200, minHeight: 360)
             .toolbar { toolbar }
             .sheet(isPresented: $isAddingAccount) {
                 AddAccountSheet(dashboard: dashboard, environment: switchEnvironment)
@@ -55,12 +55,28 @@ struct DashboardView: View {
         } else {
             // TimelineView：每 30 秒用新的时间重画一次，倒计时和"X 分钟前"会自己走
             TimelineView(.periodic(from: .now, by: 30)) { context in
-                List(accounts) { account in
-                    AccountRow(account: account, dashboard: dashboard, now: context.date) {
-                        accountSwitch = AccountSwitch(target: account.email, dashboard: dashboard,
-                                                      environment: switchEnvironment)
+                // ScrollViewReader：新加的号在最下面，加完自动滚过去
+                ScrollViewReader { proxy in
+                    List {
+                        Section {
+                            ForEach(accounts) { account in
+                                AccountRow(account: account, dashboard: dashboard, now: context.date) {
+                                    accountSwitch = AccountSwitch(target: account.email, dashboard: dashboard,
+                                                                  environment: switchEnvironment)
+                                }
+                                .listRowBackground(rowBackground(for: account))
+                            }
+                            // 拖动调整顺序，存盘；刷新全部也按这个顺序查（用户要求，2026-12-01：把 20x 放一起）
+                            .onMove { dashboard.moveAccounts(fromOffsets: $0, toOffset: $1) }
+                        } header: {
+                            // 列名只在表头写一次，滚动时固定在上面
+                            DashboardHeader()
+                        }
                     }
-                    .listRowBackground(rowBackground(for: account))
+                    .onChange(of: accounts.count) { oldCount, newCount in
+                        guard newCount > oldCount, let last = accounts.last else { return }
+                        withAnimation(.smooth) { proxy.scrollTo(last.id, anchor: .bottom) }
+                    }
                 }
             }
         }
@@ -95,7 +111,8 @@ struct DashboardView: View {
         }
         ToolbarItem {
             Button("添加账号", systemImage: "plus") { isAddingAccount = true }
-                .help("添加账号：登录添加（会切换登录，用 CLI 查额度），或手动添加（不切换，用网页查额度）")
+                .keyboardShortcut("n", modifiers: .command)
+                .help("添加账号：登录添加（会切换登录，用 CLI 查额度），或手动添加（不切换，用网页查额度）（⌘N）")
         }
     }
 
@@ -124,14 +141,16 @@ struct DashboardView: View {
                 dashboard.cancelRefreshAll()
             }
             .disabled(isCancelling)
-            .help("停止刷新全部：查完当前这个号就停下")
+            .keyboardShortcut(".", modifiers: .command)
+            .help("停止刷新全部：查完当前这个号就停下（⌘.）")
         } else {
             Button("刷新全部", systemImage: "arrow.clockwise") {
                 isCancelling = false
                 Task { await dashboard.refreshAll() }
             }
             .disabled(dashboard.isRefreshing || dashboard.isSwitching || dashboard.accounts.accounts.isEmpty)
-            .help("按顺序逐个刷新，两个号之间等 3–5 秒；1 分钟内查过的跳过")
+            .keyboardShortcut("r", modifiers: .command)
+            .help("按看板顺序逐个刷新，两个号之间等 3–5 秒；1 分钟内查过的跳过（⌘R）")
         }
     }
 }

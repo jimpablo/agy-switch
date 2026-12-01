@@ -1,7 +1,51 @@
 import AgyCore
+import AppKit
 import SwiftUI
 
-/// 看板上的一行：一个账号。从左到右是账号、4 条额度、查询时间和操作。
+/// 看板的列宽：表头（DashboardHeader）和每一行用同一套，两边才能对齐。
+enum DashboardLayout {
+    static let spacing: CGFloat = 16
+    /// 最左边的拖动把手
+    static let handleWidth: CGFloat = 12
+    static let accountWidth: CGFloat = 250
+    /// 4 条额度平分剩下的宽度，最窄这么宽
+    static let quotaMinWidth: CGFloat = 150
+    /// 右边：查询时间、刷新、切换、更多
+    static let queryWidth: CGFloat = 84
+    static let refreshWidth: CGFloat = 22
+    static let switchWidth: CGFloat = 64
+    static let menuWidth: CGFloat = 26
+    static let trailingSpacing: CGFloat = 10
+    static var trailingWidth: CGFloat {
+        queryWidth + refreshWidth + switchWidth + menuWidth + trailingSpacing * 3
+    }
+}
+
+/// 看板最上面的表头：列名只写一次，不在每一行重复（2026-12-01 用户反馈"整体布局美化"）。
+struct DashboardHeader: View {
+    var body: some View {
+        HStack(spacing: DashboardLayout.spacing) {
+            Color.clear.frame(width: DashboardLayout.handleWidth, height: 1)
+            Text("账号")
+                .frame(width: DashboardLayout.accountWidth, alignment: .leading)
+            ForEach(QuotaDisplay.columns) { column in
+                Text(column.label)
+                    .frame(minWidth: DashboardLayout.quotaMinWidth, maxWidth: .infinity, alignment: .leading)
+            }
+            HStack(spacing: 0) {
+                Text("查询时间")
+                    .frame(width: DashboardLayout.queryWidth, alignment: .trailing)
+                Spacer(minLength: 0)
+            }
+            .frame(width: DashboardLayout.trailingWidth)
+        }
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(.secondary)
+        .padding(.vertical, 4)
+    }
+}
+
+/// 看板上的一行：一个账号。从左到右是拖动把手、账号、4 条额度、查询时间和操作。
 struct AccountRow: View {
     let account: Account
     let dashboard: Dashboard
@@ -13,26 +57,39 @@ struct AccountRow: View {
 
     private var snapshot: QuotaSnapshot? { dashboard.snapshots.latest(for: account.email) }
     private var status: RowStatus { dashboard.status(of: account.email) }
+    private var isCurrent: Bool { dashboard.isCurrent(account.email) }
+    /// 正在刷新或切换时，别的刷新和切换都要等
+    private var isBusy: Bool { dashboard.isRefreshing || dashboard.isSwitching }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 16) {
+            HStack(spacing: DashboardLayout.spacing) {
+                // 拖动把手：提示这一行可以拖动调整顺序（从把手或空白处拖都行）
+                Image(systemName: "line.3.horizontal")
+                    .font(.callout)
+                    .foregroundStyle(.tertiary)
+                    .frame(width: DashboardLayout.handleWidth)
+                    .help("拖动调整顺序")
                 accountInfo
-                    .frame(width: 240, alignment: .leading)
+                    .frame(width: DashboardLayout.accountWidth, alignment: .leading)
                 ForEach(QuotaDisplay.columns) { column in
-                    QuotaCell(label: column.label, window: column.window(in: snapshot), now: now)
+                    QuotaCell(window: column.window(in: snapshot), now: now)
+                        .frame(minWidth: DashboardLayout.quotaMinWidth, maxWidth: .infinity, alignment: .leading)
                 }
-                Spacer(minLength: 0)
                 trailing
             }
             if let notice {
                 Label(notice.text, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
+                    .font(.callout)
                     .foregroundStyle(notice.color)
-                    .textSelection(.enabled)
+                    .padding(.leading, DashboardLayout.handleWidth + DashboardLayout.spacing)
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
+        // 数字、倒计时、等级、查询时间、失败原因都能选中复制（用户要求，2026-12-01）
+        .textSelection(.enabled)
+        // 右键菜单：常用操作都在这里，和右边的"…"菜单一样
+        .contextMenu { actions }
         .confirmationDialog("删除 \(account.email)？", isPresented: $isConfirmingRemoval) {
             Button("删除", role: .destructive) { dashboard.removeAccount(email: account.email) }
         } message: {
@@ -43,67 +100,74 @@ struct AccountRow: View {
     // MARK: - 左边：账号
 
     private var accountInfo: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 5) {
             Text(account.email)
-                .fontWeight(.medium)
+                .font(.body.weight(.medium))
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .textSelection(.enabled)
             // 当前登录的号不再单独标"当前"：右边的按钮已经显示"已登录"（用户决定，2026-12-01）
-            Text(tierText)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                TierBadge(tier: account.tier)
+                if let detected = mismatchedTier {
+                    Text("页面显示 \(QuotaDisplay.tier(detected))")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                        .help("你设的等级和页面上识别出的不一样，可以在右键菜单里改")
+                }
+            }
         }
     }
 
-    private var isCurrent: Bool { dashboard.isCurrent(account.email) }
-
-    /// 等级；用户设的和页面上识别出的不一样时，一起显示出来（DESIGN §6.2）
-    private var tierText: String {
-        let text = QuotaDisplay.tier(account.tier)
-        guard let snapshot, let detected = snapshot.detectedTier,
-              dashboard.accounts.tierMismatch(with: snapshot) else { return text }
-        return "\(text) · 页面显示 \(QuotaDisplay.tier(detected))"
+    /// 用户设的等级和页面上识别出的不一样时，页面上的等级（DESIGN §6.2）
+    private var mismatchedTier: Tier? {
+        guard let snapshot, dashboard.accounts.tierMismatch(with: snapshot) else { return nil }
+        return snapshot.detectedTier
     }
 
     // MARK: - 右边：查询时间和操作
 
     private var trailing: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: DashboardLayout.trailingSpacing) {
             queryInfo
+                .frame(width: DashboardLayout.queryWidth, alignment: .trailing)
             refreshControl
-                .frame(width: 20)
+                .frame(width: DashboardLayout.refreshWidth)
             switchButton
+                .frame(width: DashboardLayout.switchWidth)
             menu
+                .frame(width: DashboardLayout.menuWidth)
         }
+        .frame(width: DashboardLayout.trailingWidth, alignment: .trailing)
     }
 
     /// 查询时间和来源，分两行：上面"6 分钟前"，下面"网页"或"agy CLI"。
     /// 刷新全部时，下一个要查的号上面一行换成倒计时"3 秒后查询"
     private var queryInfo: some View {
-        VStack(alignment: .trailing, spacing: 2) {
+        VStack(alignment: .trailing, spacing: 3) {
             if let pending = dashboard.pendingQuery, pending.email == account.email {
                 // 每 0.2 秒重新算一次剩几秒（向上取整：还剩 2.3 秒显示 3 秒）
                 TimelineView(.periodic(from: .now, by: 0.2)) { context in
                     let left = Int(pending.startsAt.timeIntervalSince(context.date).rounded(.up))
                     Text(left > 0 ? "\(left) 秒后查询" : "马上查询")
-                        .font(.caption)
+                        .font(.callout)
                         .foregroundStyle(Color.accentColor)
                         .monospacedDigit()
                 }
             } else {
                 Text(snapshot.map { QuotaDisplay.age(of: $0.fetchedAt, now: now) } ?? "未查询")
-                    .font(.caption)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
             if let snapshot {
-                Label(QuotaDisplay.source(snapshot.source), systemImage: Self.sourceIcon(snapshot.source))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 3) {
+                    Image(systemName: Self.sourceIcon(snapshot.source))
+                    Text(QuotaDisplay.source(snapshot.source))
+                }
+                .font(.caption)
+                .foregroundStyle(.tertiary)
             }
         }
-        .frame(width: 80, alignment: .trailing)
         .help(snapshot.map {
             "查询于 \($0.fetchedAt.formatted(date: .abbreviated, time: .shortened))，来源：\(QuotaDisplay.source($0.source))"
         } ?? "")
@@ -120,8 +184,7 @@ struct AccountRow: View {
     private var switchButton: some View {
         Button(isCurrent ? "已登录" : "切换", action: onSwitch)
             .controlSize(.small)
-            .frame(width: 64)
-            .disabled(isCurrent || dashboard.isRefreshing || dashboard.isSwitching)
+            .disabled(isCurrent || isBusy)
             .help(isCurrent
                   ? dashboard.current.map {
                       "agy 和 Antigravity 现在登录的是这个号（\($0.since.formatted(date: .abbreviated, time: .shortened)) 确认）"
@@ -137,7 +200,7 @@ struct AccountRow: View {
         case .waiting:
             Image(systemName: "clock")
                 .foregroundStyle(.secondary)
-                .help("排队中：刷新全部按添加顺序一个一个查，两次之间隔 3–5 秒")
+                .help("排队中：刷新全部按看板顺序一个一个查，两次之间隔 3–5 秒")
         default:
             Button {
                 Task { await dashboard.refresh(account.email) }
@@ -145,7 +208,7 @@ struct AccountRow: View {
                 Image(systemName: "arrow.clockwise")
             }
             .buttonStyle(.borderless)
-            .disabled(dashboard.isRefreshing || dashboard.isSwitching)
+            .disabled(isBusy)
             .help(isCurrent
                   ? "用本地 agy 刷新（约 8 秒，不开网页；10 秒内查过的直接用上次的结果）"
                   : "用网页刷新（1 分钟内查过的，直接用上次的结果）")
@@ -154,16 +217,7 @@ struct AccountRow: View {
 
     private var menu: some View {
         Menu {
-            Picker("会员等级", selection: tierBinding) {
-                Text("5x").tag(Tier?.some(.ultra5x))
-                Text("20x").tag(Tier?.some(.ultra20x))
-                Text("等级未知").tag(Tier?.none)
-            }
-            .pickerStyle(.menu)
-            Divider()
-            Button("删除账号…", role: .destructive) { isConfirmingRemoval = true }
-                // 正在查的时候删，查完会把这个号的结果又写回去
-                .disabled(dashboard.isRefreshing)
+            actions
         } label: {
             Image(systemName: "ellipsis.circle")
         }
@@ -171,6 +225,57 @@ struct AccountRow: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("更多")
+    }
+
+    /// 右键菜单和"…"菜单共用的操作
+    @ViewBuilder
+    private var actions: some View {
+        Button("刷新", systemImage: "arrow.clockwise") {
+            Task { await dashboard.refresh(account.email) }
+        }
+        .disabled(isBusy)
+        Button(isCurrent ? "已登录" : "切换到这个号", systemImage: "arrow.left.arrow.right", action: onSwitch)
+            .disabled(isCurrent || isBusy)
+        Divider()
+        // 拖动之外的另一种调整顺序的办法：比如把几个 20x 依次"移到最前面"
+        Button("移到最前面", systemImage: "arrow.up.to.line") { move(to: 0) }
+            .disabled(position == 0)
+        Button("移到最后面", systemImage: "arrow.down.to.line") { move(to: dashboard.accounts.accounts.count) }
+            .disabled(position == dashboard.accounts.accounts.count - 1)
+        Divider()
+        Button("复制邮箱", systemImage: "doc.on.doc") { copy(account.email) }
+        Button("复制额度", systemImage: "list.bullet.clipboard") {
+            copy(QuotaDisplay.summary(of: account, snapshot: snapshot, now: Date()))
+        }
+        Divider()
+        Picker("会员等级", selection: tierBinding) {
+            Text("5x").tag(Tier?.some(.ultra5x))
+            Text("20x").tag(Tier?.some(.ultra20x))
+            Text("等级未知").tag(Tier?.none)
+        }
+        .pickerStyle(.menu)
+        Divider()
+        Button("删除账号…", systemImage: "trash", role: .destructive) { isConfirmingRemoval = true }
+            // 正在查的时候删，查完会把这个号的结果又写回去
+            .disabled(dashboard.isRefreshing)
+    }
+
+    /// 这个号在看板上是第几行
+    private var position: Int? {
+        dashboard.accounts.accounts.firstIndex { $0.email == account.email }
+    }
+
+    /// destination 和拖动时一样：移动之前的表里，插到第几行前面
+    private func move(to destination: Int) {
+        guard let position else { return }
+        withAnimation(.smooth) {
+            dashboard.moveAccounts(fromOffsets: IndexSet(integer: position), toOffset: destination)
+        }
+    }
+
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
     /// 菜单里的等级选择：读的是账号表，改的时候交给 Dashboard（它负责存盘）
@@ -192,32 +297,57 @@ struct AccountRow: View {
     }
 }
 
-/// 一条额度：名字、进度条、剩余和倒计时。
+/// 会员等级的小标签：20x 紫色、5x 青色，一眼分得清；没设时灰色"等级未知"。
+struct TierBadge: View {
+    let tier: Tier?
+
+    var body: some View {
+        Text(QuotaDisplay.tier(tier))
+            .font(.callout.weight(.semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 1)
+            .background(color.opacity(0.15), in: Capsule())
+    }
+
+    private var color: Color {
+        switch tier {
+        case .ultra20x: .purple
+        case .ultra5x: .teal
+        case nil: .secondary
+        }
+    }
+}
+
+/// 一条额度：进度条，下面是剩余和恢复倒计时。列名在表头里，这里不重复。
 struct QuotaCell: View {
-    let label: String
     /// nil：还没查过，或者页面上没有这一条
     let window: QuotaWindow?
     let now: Date
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 6) {
             if let window {
                 let remaining = QuotaDisplay.remaining(window)
                 QuotaBar(fraction: remaining.bar, color: Self.barColor(remaining.style))
-                HStack(spacing: 6) {
-                    Text(text(for: window, remaining: remaining))
-                        .fontWeight(.semibold)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    let text = text(for: window, remaining: remaining)
+                    Text(text)
+                        .font(.body.weight(.semibold))
                         .foregroundStyle(Self.textColor(remaining.style))
                         .monospacedDigit()
+                        // 数字变化时滚动过渡，不是生硬地跳
+                        .contentTransition(.numericText())
+                        .animation(.smooth, value: text)
                     if let reset = window.reset {
-                        Text(QuotaDisplay.countdown(to: reset.date, now: now))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                            .help(Self.resetHelp(reset))
+                        HStack(spacing: 3) {
+                            Image(systemName: "clock.arrow.circlepath")
+                            Text(QuotaDisplay.countdown(to: reset.date, now: now))
+                                .monospacedDigit()
+                        }
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .help(Self.resetHelp(reset))
                     }
                 }
             } else {
@@ -225,7 +355,6 @@ struct QuotaCell: View {
                 Text("—").foregroundStyle(.secondary)
             }
         }
-        .frame(width: 130, alignment: .leading)
     }
 
     /// 有百分比时写成"剩余 56%"；"已用完""暂不适用"原样显示
@@ -258,7 +387,7 @@ struct QuotaCell: View {
     }
 }
 
-/// 细长的进度条。fraction 为 nil 时只画灰色底。
+/// 细长的进度条。fraction 为 nil 时只画灰色底。数值变化时平滑过渡。
 struct QuotaBar: View {
     let fraction: Double?
     let color: Color
@@ -275,5 +404,6 @@ struct QuotaBar: View {
             }
         }
         .frame(height: 6)
+        .animation(.smooth(duration: 0.5), value: fraction)
     }
 }

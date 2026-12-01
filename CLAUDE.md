@@ -51,10 +51,11 @@ xcodebuild -project App/AgySwitch.xcodeproj -scheme AgySwitch build   # the app
 - `Dashboard` (`@MainActor @Observable` view model): accounts, snapshots, current account, per-row status, refresh rules.
   - The current account is refreshed through agy, the others through the web. If agy reports another email, the current account is corrected and the clicked row falls back to the web.
   - `checkCurrentAccount()` runs when the window appears. It asks agy for the email only, records no quota, and doesn't count as auto-refresh.
-  - Refresh-all is strictly sequential, in adding order (user decision, DESIGN §4). Never parallelize it.
+  - Refresh-all is strictly sequential, in board order (user decision, DESIGN §4). Never parallelize it.
+  - The user can reorder accounts by dragging or via the context menu (`Dashboard.moveAccounts`). The order is saved in `accounts.json`.
   - Refresh and switch are mutually exclusive (`beginSwitch` / `endSwitch`), because the quota probe identifies its tab as "the new tab".
 - `EmailInput`: cleans a manually typed email (full-width `＠` / `。` from the Pinyin input method, whitespace, case) and checks its format. Users often type with a Chinese input method enabled.
-- `QuotaDisplay`: pure display formatting (remaining text, the 4 columns in the official agy order `Gemini weekly`, `Gemini 5h`, `Claude/GPT weekly`, `Claude/GPT 5h`, tier, countdown, age, error messages). No sorting (user decision): accounts are shown in adding order.
+- `QuotaDisplay`: pure display formatting (remaining text, the 4 columns in the official agy order `Gemini weekly`, `Gemini 5h`, `Claude/GPT weekly`, `Claude/GPT 5h`, tier, countdown, age, error messages, the copyable row `summary`). No automatic sorting (user decision): accounts are shown in the user's own order.
 - Switch flow:
   - `AgyLogin`: keeps `agy acp --login` running and parses its output. Tests use a fake `agy` shell script.
   - `AccountSwitch` (`@MainActor @Observable`): check conflicting apps → start login → submit code → `Dashboard.recordLogin`.
