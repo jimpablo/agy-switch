@@ -60,11 +60,20 @@ struct DashboardView: View {
                         accountSwitch = AccountSwitch(target: account.email, dashboard: dashboard,
                                                       environment: switchEnvironment)
                     }
-                    // 当前登录的号整行淡淡地高亮
-                    .listRowBackground(dashboard.isCurrent(account.email) ? Color.accentColor.opacity(0.08) : nil)
+                    .listRowBackground(rowBackground(for: account))
                 }
             }
         }
+    }
+
+    /// 每一行的底色：
+    /// - 正在查的那一行淡黄色：刷新全部时一眼看出查到哪了（用户要求，2026-12-01）；
+    /// - 当前登录的号淡蓝色。正在查当前号时，黄色优先。
+    private func rowBackground(for account: Account) -> Color? {
+        if dashboard.status(of: account.email) == .refreshing {
+            return Color.yellow.opacity(0.18)
+        }
+        return dashboard.isCurrent(account.email) ? Color.accentColor.opacity(0.08) : nil
     }
 
     @ToolbarContentBuilder
