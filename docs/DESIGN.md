@@ -123,19 +123,19 @@ AgySwitch.app   菜单栏界面（第 4 步再建）
     {
       "name": "Gemini Models",
       "windows": [
-        { "kind": "weekly", "remainingFraction": 0.56,
+        { "kind": "weekly", "remainingFraction": 0.56, "status": "available",
           "detail": "You have used some of your weekly limit, it will fully refresh in 2 days, 14 hours.",
           "reset": { "date": "2026-12-02T14:58:00Z", "precision": "approximate" } },
-        { "kind": "fiveHour", "remainingFraction": 1 }
+        { "kind": "fiveHour", "remainingFraction": 1, "status": "available" }
       ]
     },
     {
       "name": "Claude and GPT models",
       "windows": [
-        { "kind": "weekly", "remainingFraction": 0,
+        { "kind": "weekly", "remainingFraction": 0, "status": "exhausted",
           "detail": "You have hit your weekly limit, it refreshes in 2 days, 8 hours.",
           "reset": { "date": "2026-12-02T08:58:00Z", "precision": "approximate" } },
-        { "kind": "fiveHour",
+        { "kind": "fiveHour", "status": "notApplicable",
           "detail": "You have hit your weekly limit, the 5-hour limit does not currently apply. Your weekly limit will fully refresh in 2 days, 8 hours." }
       ]
     }
@@ -148,6 +148,7 @@ AgySwitch.app   菜单栏界面（第 4 步再建）
 约定：
 
 - `remainingFraction` 是 0–1 的比例：网页上的 56% 存成 0.56，本地 agy 的值原样保存，显示时再换算成百分比。
+- `status` 表示这条额度现在能不能用：`available`（满额或用了一部分）、`exhausted`（已用完）、`notApplicable`（周额度用完后 5 小时额度暂不适用）。网页来源**按说明文字判断，不看百分比**：百分比是四舍五入的，实测见过显示 `0%` 但说明文字是 "used some" 的情况（并未用完）。本地 agy 来源的判断规则在做 `AgyUsageProbe` 时实测确定。
 - 字段值为空（`nil`）时，JSON 里直接省略这个键。上例中满额那一行没有 `detail` 和 `reset`，周额度用完时 5 小时那一行没有 `remainingFraction`。
 - 时间只精确到秒：ISO 8601 格式不保存毫秒，所以生成快照时要先把 `fetchedAt` 取整到秒，否则存盘再读回来会和原值对不上。
 - `reset.precision`：`approximate` = 查询时间 + 说明文字里的相对时间，只精确到小时或分钟；`exact` = 本地 agy 给出的 `reset_time`。5 小时额度"暂不适用"时不推算恢复时间：那句话说的是周额度什么时候恢复，不是 5 小时额度。

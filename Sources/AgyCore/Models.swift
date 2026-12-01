@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - 账号
 
-/// 会员等级。页面不会直接区分 5x / 20x，所以由用户手动选择。
+/// 会员等级。由额度页的套餐说明文字自动识别，用户可以手动改（DESIGN §6.2）。
 public enum Tier: String, Codable, Sendable, CaseIterable {
     case ultra5x
     case ultra20x
@@ -53,20 +53,36 @@ public struct ResetTime: Codable, Sendable, Equatable {
 
 /// 一条额度，例如"Gemini 的周额度还剩 56%"。
 public struct QuotaWindow: Codable, Sendable, Equatable {
+    /// 这条额度现在能不能用。
+    ///
+    /// 由页面的说明文字判断，不看百分比：页面上的百分比是四舍五入的，
+    /// 显示 0% 时可能还剩一点（说明文字是 "used some"），不能当成用完。
+    public enum Status: String, Codable, Sendable {
+        /// 还能用（满额或用了一部分）。
+        case available
+        /// 已用完（"You have hit your weekly limit"）。
+        case exhausted
+        /// 暂不适用：周额度用完后，5 小时额度不再起作用。
+        case notApplicable
+    }
+
     public let kind: QuotaWindowKind
     /// 剩余比例，范围 0.0...1.0：网页上的 56% 存成 0.56，本地 agy 的 0.8554 原样保存。
     /// 统一存比例而不是整数百分比，是为了不丢掉本地 agy 给出的精度。
     /// 页面没给数字时为 nil（例如周额度用完后，5 小时额度那一行不显示百分比）。
     public let remainingFraction: Double?
+    public let status: Status
     /// 页面上的原始说明文字，原样保存，方便核对。
     public let detail: String?
     /// 恢复时间。没有恢复时间时为 nil：
     /// 额度满着还没用过，或者 5 小时额度"暂不适用"（周额度已用完）。
     public let reset: ResetTime?
 
-    public init(kind: QuotaWindowKind, remainingFraction: Double?, detail: String?, reset: ResetTime?) {
+    public init(kind: QuotaWindowKind, remainingFraction: Double?, status: Status,
+                detail: String?, reset: ResetTime?) {
         self.kind = kind
         self.remainingFraction = remainingFraction
+        self.status = status
         self.detail = detail
         self.reset = reset
     }
