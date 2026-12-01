@@ -42,11 +42,14 @@ open -g -na "Google Chrome" --args --profile-email=<email> \
 ```
 
 1. Chrome picks the profile itself. An unknown email is silently ignored and the page opens in the last-used profile, so always verify the email shown on the page.
-2. Read the page via `cua-driver call get_window_state` using the default **markdown** tree. Take the AXWebArea subtree by indentation.
-   - Do NOT use `tree_format: "elements"` + `depth`: it omits intermediate containers, and the tab strip leaked into the results once.
-   - Reject results that contain AXRadioButton, AXMenuBar or AXMenuBarItem. AXMenuItem can be page content.
+2. Read the page via `cua-driver call get_window_state` with `tree_format: "elements"`. An element belongs to the web content only if its `parent_index` chain reaches the AXWebArea.
+   - Do NOT judge by `depth` or by markdown indentation. Both trees omit containers, and both put the tab strip inside the web area's range.
+   - Skip an AXStaticText whose parent is an AXHeading or AXLink; it repeats the parent's text.
+   - Reject results that contain AXRadioButton, AXMenuBar, AXMenuBarItem or AXTabGroup. AXMenuItem can be page content.
    - Only the settings panel counts as "ready". The first visit of a profile may not open it, so reopen once.
 3. Close only our own tab by pressing its tab-strip "Close" button. Never use Cmd+W.
+   - Our tab is the one tab title that wasn't there before `open`. Strip the ` - Memory usage …` suffix before comparing.
+   - The button is the AXButton "Close" whose `parent_index` is the tab (AXRadioButton, subrole AXTabButton).
 4. Parse English text only:
    - group headings `Gemini Models` and `Claude and GPT models`;
    - row labels `Weekly Limit Remaining` and `Five Hour Limit Remaining`;
@@ -98,6 +101,8 @@ Results:
 
 - It requires the CuaDriver.app daemon to be running. That app holds the Accessibility permission, so this tool doesn't need it.
 - Element tokens belong to a session: pass the same `"session"` label to `get_window_state` and `click`.
+- A token works only until the next `get_window_state` in that session. Click right after the read that produced it.
+- `click` returns `"effect": "unverifiable"`; read again to confirm the change.
 - Antigravity.app web controls ignore background presses; use `"delivery_mode": "foreground"`.
 
 ## Conventions

@@ -11,10 +11,11 @@ JSON 数组。每一项是网页内容区（AXWebArea）里的一个元素，保
 { "role": "AXStaticText", "text": "Weekly Limit Remaining" }
 ```
 
-- 来自 `cua-driver call get_window_state` 的 **markdown 树**：按缩进只取 AXWebArea 下面那一整块。
-  （`tree_format: "elements"` 会省略中间容器，靠 `depth` 判断范围会把标签栏混进来，不能用。）
+- 采集时用的是 `cua-driver call get_window_state` 的 **markdown 树**，按缩进取 AXWebArea 下面那一块。
+  这些页面上这样取的结果是对的，但这种方法后来证明不可靠（见 DESIGN §10）。
+  现在的读取方式（elements 格式 + `parent_index`）在额度面板上得到的序列与样例相同，只是不会产生 AXGroup。
 - `role`：无障碍角色（AXHeading、AXStaticText、AXGroup……）；`text`：元素上显示的文字（`= "…"` 的值优先，否则取名称）。
-- markdown 树里标题下面没有重复的 AXStaticText 子元素，还会出现带名字的 AXGroup 容器（如 "Settings"、"Notifications"）。
+- 样例里有带名字的 AXGroup 容器（如 "Settings"、"Notifications"），解析器不依赖它们。
 - 内容区的范围不固定：有时包含侧边栏、输入框等背景内容，有时只有设置面板。
 
 ## 各样例

@@ -257,9 +257,8 @@ agyq quota --all --json
 - `open -g -na "Google Chrome" --args --profile-email=<邮箱> <额度页 URL>`：在该邮箱的 profile 已有窗口里新开了一个标签页，页面显示的邮箱与指定的一致。
 - 用这个参数打开 `chrome://` 内部页面不可靠：只弹出了一个空白新标签页的窗口，不用它做判断。
 - ~~用 `tree_format: "elements"` 的 `depth` 判断网页内容区~~ **不可靠（2026-11-30 批量调研时发现）**：elements 格式会省略中间容器，内容区结束后，标签栏元素的 `depth` 并不回落，导致其他标签页的标题被混进结果。
-  **正确做法**：用默认的 markdown 树（`tree_markdown`），按缩进取 AXWebArea 下面那一整块；再加一道检查：结果里出现标签页（AXRadioButton）、菜单栏（AXMenuBar / AXMenuBarItem）就判定失败。AXMenuItem 可能是网页自己的菜单，不能拦。
-  关闭标签页时仍用 elements 格式（需要 `element_token`）。
-- 关闭自己的标签页：在标签栏里找到该标签（AXRadioButton），点它下一层的 "Close" 按钮。
+- ~~用 markdown 树按缩进取 AXWebArea 子树~~ **同样不可靠（2026-11-30 第 3 步实测发现）**：markdown 树也省略没有名字的容器，缩进同样不代表真实层级。在一个普通窗口里，标签栏和内容区的子元素缩进相同，按缩进会把标签栏算进内容区（防漏检查会拦下，但读取失败）。批量调研时没出问题，只是那些页面的结构刚好分得开。
+- **定稿做法（2026-11-30 实测）：elements 格式 + `parent_index`**，见下一节。
 
 ### 额度页结构（2026-11-30 采集，见 `Tests/AgyCoreTests/Fixtures/`）
 
@@ -286,6 +285,26 @@ agyq quota --all --json
 - 相对时间的写法：`6 days, 10 hours`、`1 day, 1 hour`、`4 hours, 4 minutes`、`1 hour, 20 minutes`，还有**只有分钟**的 `23 minutes`。
 - 两组都用完时，页面上方有 "Model quota reached" 横幅，带绝对日期的恢复时间（"…will refresh on 12/3/2026, 3…"，格式随系统区域设置变化）。v1 不使用。
 - 问候语有多种写法（"Hey …"、"Welcome back, …"、"Good to see you, …"），都含真实姓名。
+
+### 读取方式定稿（2026-11-30，第 3 步实测）
+
+先在用户当前的一个普通 Chrome 窗口上对比结构（所有文字打码），再在一个访问过网页版的 5x 号上完整跑了一次"打开 → 读取 → 关闭"。
+
+- `cua-driver call` 的输出是标准 JSON，可以直接用 `JSONDecoder` 解析。
+- elements 格式里每个元素都有 `element_index`（就是它在列表里的位置）和 `parent_index`（真实上级的编号，上级一定也在列表里）。
+- **网页内容区 = 顺着 `parent_index` 往上能走到 AXWebArea 的元素。** 实测与 cua-driver 自带的 `in_web_content` 标记完全一致；标签页的上级是窗口本身，不会被算进来。
+- 标题（AXHeading）和链接（AXLink）下面各有一个文字相同的 AXStaticText，跳过它们之后，额度面板的元素序列与样例（Fixtures）完全一致（样例里的 AXGroup 除外，elements 格式不含 AXGroup）。
+- 元素文字：AXStaticText 的文字在 `value`，标题、按钮、链接的文字在 `title`；`value` 在别的元素上可能不是字符串。
+- markdown 树里，带引号的文字可以跨行（文字里有换行时，下一行不以 `- ` 开头）。
+- 认出自己的标签页：
+  - 标签页是 `subrole` 为 AXTabButton 的 AXRadioButton。新开的标签页 `selected` 为 true，标题形如 "Antigravity - Memory usage - 271 MB"：比较标题前要去掉 " - Memory usage" 及后面的部分。
+  - 打开前记下每个窗口的标签页标题，打开后多出来的那一个就是新标签页。
+  - 该账号的 profile 没有窗口时，Chrome 会新开一个窗口，里面只有这一个标签页。
+- 关闭自己的标签页：
+  - "Close" 按钮是 `parent_index` 指向该标签页的 AXButton，用它的 `element_token` 点击（后台点击即可）。
+  - **token 只在下一次读取之前有效**：读取后又在同一个 session 里调用了一次 `get_window_state`，再用之前的 token 点击，标签页没有关闭；改为读取后立即点击就成功了。返回里也有 `invalidated_snapshot_ids` 字段。
+  - 点击返回 `"effect": "unverifiable"`，要重新读取，确认标签页（或窗口）已经消失。窗口里只有这一个标签页时，整个窗口一起关闭。
+- 耗时：约 3 秒出现新标签页，约 11 秒设置面板就绪。
 
 ### 登录 / 登出实测（2026-11-30，agy 1.5.20，Antigravity.app 2.36.0）
 
