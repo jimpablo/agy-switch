@@ -10,3 +10,6 @@ xcuserdata/
 
 # macOS 系统文件
 .DS_Store
+
+# 打包脚本生成的安装包（发布到 GitHub Releases，不进仓库）
+dist/

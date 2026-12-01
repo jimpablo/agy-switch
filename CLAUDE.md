@@ -22,7 +22,10 @@ swift test --filter snapshotSurvivesJSONRoundTrip   # single test by name
 AGY_LIVE_EMAIL=<email> swift test --filter liveWebQuotaProbe   # opt-in: really opens Chrome
 AGY_LIVE_STATUS=1 swift test --filter liveAgyStatusProbe        # opt-in: really starts agy
 xcodebuild -project App/AgySwitch.xcodeproj -scheme AgySwitch build   # the app
+scripts/package.sh                           # release DMG (universal, ad-hoc signed) in dist/
 ```
+
+Releases are DMGs on GitHub Releases (no Homebrew yet, DESIGN §9). The app is version 0.1.0, bundle ID `io.github.jimpablo.AgySwitch`, deployment target macOS 26 (only run on 27.2). There is no Apple Developer Program membership, so builds are ad-hoc signed and not notarized; the README explains how users open the app the first time.
 
 ## Architecture
 
