@@ -3,6 +3,7 @@ import AgyCore
 import Foundation
 
 /// 演示数据：给 Xcode 预览和演示模式（-sampleData）用，只在 Debug 版本里有。
+/// README 的截图也用它，所以只放常见的状态：当前账号、额度充足、快用完、已用完。
 /// 写进一个临时文件夹，不碰真实数据；查询一律失败，不会打开 Chrome。
 enum SampleData {
     static func dashboard(now: Date = Date()) -> Dashboard {
@@ -11,8 +12,8 @@ enum SampleData {
         try? data.accounts.save(AccountList([
             Account(email: "alice@example.com", tier: .ultra20x),
             Account(email: "bob@example.com", tier: .ultra5x),
-            Account(email: "carol@example.com"),
-            Account(email: "dave@example.com", tier: .ultra5x),
+            Account(email: "carol@example.com", tier: .ultra5x),
+            Account(email: "dave@example.com", tier: .ultra20x),
         ]))
         try? data.snapshots.save(SnapshotList([
             // alice 是当前登录的号：额度来自 agy CLI
@@ -26,6 +27,11 @@ enum SampleData {
                               window(.fiveHour, 0.9, resetIn: 23 * 60, now: now)),
                      claude: (window(.weekly, 0, status: .exhausted, resetIn: 4 * day, now: now),
                               window(.fiveHour, nil, status: .notApplicable, now: now))),
+            snapshot("carol@example.com", fetchedMinutesAgo: 2 * 60 + 10, tier: .ultra5x, now: now,
+                     gemini: (window(.weekly, 0.64, resetIn: 4 * day + 9 * hour, now: now),
+                              window(.fiveHour, 0.88, resetIn: 3 * hour + 20 * 60, now: now)),
+                     claude: (window(.weekly, 0.37, resetIn: 3 * day + 2 * hour, now: now),
+                              window(.fiveHour, 0.72, resetIn: 1 * hour + 45 * 60, now: now))),
             snapshot("dave@example.com", fetchedMinutesAgo: 16 * 60, tier: .ultra20x, now: now,
                      gemini: (window(.weekly, 1.0, now: now), window(.fiveHour, 1.0, now: now)),
                      claude: (window(.weekly, 0.996, resetIn: 6 * day, now: now),
