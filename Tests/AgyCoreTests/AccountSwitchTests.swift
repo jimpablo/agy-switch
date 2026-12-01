@@ -79,9 +79,11 @@ private struct NoFetcher: QuotaFetching {
     await flow.start()
     #expect(flow.step == .waitingForCode(loginURL))
     #expect(dashboard.isSwitching)   // 切换期间不能刷新
+    // 开始后自动在目标账号的 profile 里打开
+    #expect(await world.opened == ["bob@example.com \(loginURL.absoluteString)"])
 
-    await flow.openInChrome()
-    #expect(await world.opened == ["bob@example.com \(loginURL.absoluteString)"])   // 在目标账号的 profile 里打开
+    await flow.openInChrome()   // "重新打开"
+    #expect(await world.opened.count == 2)
 
     await flow.submit(code: "code")
     #expect(flow.step == .succeeded(email: "bob@example.com"))

@@ -6,7 +6,9 @@ import Observation
 // 0. 等用户点"开始登录"：agy 一启动就会自己打开浏览器（agy 官方的做法，1.5.21 起），所以不自动开始；
 // 1. 检查 Antigravity.app 和 agy 有没有在运行（它们和本工具共用一份登录），在运行就请用户先退出；
 // 2. 启动 agy acp --login，拿到这一轮的登录链接（agy 同时在浏览器里打开它）；
-// 3. 用户在目标账号的 Chrome 里打开链接、点"允许"、复制授权码，粘贴回来；
+// 3. 切换时，自动在目标账号的 Chrome profile 里再打开一次链接（agy 自己打开的是最近用过的 profile，
+//    不一定是目标账号；agy 没有选 profile 的办法，也不认 BROWSER 变量，所以由我们补开）；
+//    用户在目标账号的页面上点"允许"、复制授权码，粘贴回来；
 // 4. 把授权码交给 agy；成功时以 agy 说的邮箱为准，记为当前账号。
 // 每次切换都由用户发起，"允许"也由用户自己点（DESIGN §2）。
 //
@@ -146,6 +148,10 @@ public final class AccountSwitch {
             }
             self.session = session
             step = .waitingForCode(session.url)
+            if target != nil {
+                // 用户已经点了"切换"和"开始登录"，直接在目标账号的 profile 里打开（切到前台）
+                await openInChrome()
+            }
         } catch {
             finish(.failed(QuotaDisplay.message(for: error)))
         }

@@ -45,7 +45,7 @@ struct LoginFlowView: View {
                 Text("点“开始登录”后，agy 会自己在浏览器里打开 Google 登录页，一般是最近用过的那个 Chrome 窗口。")
                 Text(flow.isAdding
                      ? "打开的不是要添加的那个号的 profile 也没关系：下一步可以复制链接，粘贴到那个号的 profile 里。"
-                     : "打开的不是这个号的 profile 也没关系：下一步可以在这个号的 Chrome 里重新打开。")
+                     : "本工具会接着在这个号的 Chrome profile 里再打开一次（在最前面）。agy 自己打开的那个如果不在这个号的 profile 里，直接关掉就行。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -127,10 +127,10 @@ struct LoginFlowView: View {
                     .padding(.leading, 24)
                 instruction(2, "确认页面上是要添加的账号，点“允许”，再在跳转后的页面点“复制授权码”。")
             } else {
-                instruction(1, "agy 已经在浏览器里打开了登录页。不是这个号的 profile 时，在这个号的 Chrome 里打开：")
+                instruction(1, "已经在这个号的 Chrome 里打开了登录页。agy 自己在别的 profile 里打开的那个可以关掉。没看到的话：")
                 HStack {
-                    Button("在 Chrome 里打开") { Task { await flow.openInChrome() } }
-                        .buttonStyle(.borderedProminent)
+                    Button("重新打开") { Task { await flow.openInChrome() } }
+                        .help("在这个号的 Chrome profile 里再打开一次登录页")
                     Button(copied ? "已复制" : "复制链接", action: copyLink)
                         .help("Chrome 打不开时，复制链接，粘贴到这个账号的 Chrome 里")
                 }

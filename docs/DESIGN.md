@@ -246,7 +246,8 @@ App/AgySwitch.xcodeproj   窗口 App（看板），依赖本地包 AgyCore
    **不需要先登出**：成功登录会直接覆盖旧登录；取消或失败时旧登录原样保留（实测）。
    **等用户点"开始登录"才启动**（2026-12-01）：agy 1.5.21 起，`acp --login` 一启动就会自己用 `open` 在默认浏览器（一般是最近用过的 Chrome 窗口）里打开登录链接。这是 agy 官方的做法，本工具不拦截（用户决定："官方 agy 自动跳那也不要给他改，要遵守官方"）；为了不在点 + 或"切换"的一瞬间就跳浏览器，窗口先说明接下来会发生什么，用户点"开始登录"才启动。取消、或在添加窗口里换到"手动添加"，回到这一步。
 3. 从输出中取出官方登录链接，界面显示 [复制链接]。agy 打开的不是目标 profile 时，用户可以复制链接粘贴到对应 profile，或者（切换时）点下面的按钮在目标 profile 里重新打开。
-   切换到已登记的账号时，界面还显示目标邮箱和 [在该账号的 Chrome 中打开]（即 `open -na "Google Chrome" --args --profile-email=<邮箱> <链接>`）。
+   切换到已登记的账号时，拿到链接后**自动**在目标账号的 profile 里再打开一次（即 `open -na "Google Chrome" --args --profile-email=<邮箱> <链接>`，切到前台），界面上还有 [重新打开]（用户要求，2026-12-01："切换时 profile 和账号都能对应上，跳转时自动对应的账号 profile"）。
+   agy 自己打开的那个标签页在最近用过的 profile 里，可能不是目标账号，由用户自己关掉（本工具只关自己的标签页）。抢不到 agy 前面：agy 打印链接和调用 `open` 几乎同时（实测相差约 0.02 秒），而我们要先读到链接才能打开。
 4. 用户把链接粘贴到对应 profile 的标签页（或点上面的按钮），选账号、点"允许"，跳到 `https://antigravity.google/oauth-callback`，点"复制授权码"。
 5. 用户把授权码粘贴到 App 的输入框，App 写入 agy 的标准输入。授权码只在内存中转交一次，不保存、不写日志。
 6. 根据退出码和输出判断结果：
@@ -428,7 +429,7 @@ App/AgySwitch.xcodeproj   窗口 App（看板），依赖本地包 AgyCore
 - 在目标 profile 打开链接 → 用户点"允许" → 回调页有"复制授权码"按钮 → 粘贴回终端 → 输出 `Logged in as <邮箱>.`，凭据写入。
 - 登录后打开 Antigravity.app，设置页显示同一邮箱：CLI 与 App 共用登录。
 - 输出格式（2026-11-30 用 EOF 取消一次实测，退出码 1，登录不变）：标准输出先是 `Open this link in a browser to log in with Google:`，空一行后是缩进两格的链接，再空一行是 `Then paste the authorization code, or the full URL of the page you land on, and press Enter:`，然后等输入。标准错误为空。
-- agy 1.5.21（2026-12-01 实测）：`acp --login` 打印链接后，还会自己调用 `open <链接>`（按 PATH 找 `open`）在默认浏览器里打开。输出格式、链接（`accounts.google.com/o/oauth2/auth`，回调 `https://antigravity.google/oauth-callback`）都没变。1.5.20 时没注意到这个行为。
+- agy 1.5.21（2026-12-01 实测）：`acp --login` 打印链接后，还会自己调用 `open <链接>`（按 PATH 找 `open`）在默认浏览器里打开。输出格式、链接（`accounts.google.com/o/oauth2/auth`，回调 `https://antigravity.google/oauth-callback`）都没变。1.5.20 时没注意到这个行为。agy 不认 `BROWSER` 环境变量（设了以后照样调用 `open`），也没有选 profile 的选项。
 - 坑：对外展示链接时把参数替换成 "…" 做了脱敏，这个假链接被点开后 Google 返回 400。App 只能展示当前这一轮的真实链接。
 
 ### 覆盖登录与登出实测（2026-11-30）
