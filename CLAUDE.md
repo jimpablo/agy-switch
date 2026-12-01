@@ -20,12 +20,19 @@ swift build
 swift test                                   # all tests (Swift Testing: @Test / #expect, not XCTest)
 swift test --filter snapshotSurvivesJSONRoundTrip   # single test by name
 AGY_LIVE_EMAIL=<email> swift test --filter liveWebQuotaProbe   # opt-in: really opens Chrome
+xcodebuild -project App/AgySwitch.xcodeproj -scheme AgySwitch build   # the app
 ```
 
 ## Architecture
 
-- **`AgyCore`** (library) holds all logic with no UI, so it can be tested without the app. The app will be an Xcode project that depends on this package; it does not exist yet (roadmap step 4).
+- **`AgyCore`** (library) holds all logic with no UI, so it can be tested without the app.
 - The app is a regular window app with an account dashboard, not a menu bar extra (user decision).
+- The app project is `App/AgySwitch.xcodeproj` (sources in `App/AgySwitch/`). It depends on AgyCore as a local package.
+  - Xcode 27 stores it as `project.xcproj`, a readable JSON-like text file. Review project changes with `git diff`.
+  - The package path is `..` (relative to `App/`). Never hard-code the repo folder name.
+  - macOS only, Swift 6, default actor isolation `MainActor`, signed "Sign to Run Locally".
+  - App Sandbox is off on purpose (DESIGN §5): the app runs `/usr/bin/open`, `cua-driver` and later `agy`.
+  - Xcode auto-stages new files and can create a nested `.git`; check `git status` after Xcode adds files. Close any window that has `Package.swift` open before working in the app project.
 - There is no CLI or agent interface. The planned `agyq` + SKILL.md was dropped (DESIGN §7).
 - `Models.swift`:
   - `Account` stores only `email` + an optional `tier`. There is deliberately no Chrome profile field.
@@ -39,7 +46,7 @@ AGY_LIVE_EMAIL=<email> swift test --filter liveWebQuotaProbe   # opt-in: really 
 - `Storage.swift`: `AccountList` and `SnapshotList` are plain values; `JSONFile` saves them atomically to `~/Library/Application Support/AgySwitch/` (`AppData`).
 - `Dashboard` (`@MainActor @Observable` view model): accounts, snapshots, per-row status, refresh rules. Refresh-all is strictly sequential (user decision, DESIGN §4); never parallelize it.
 - `QuotaDisplay`: pure display formatting (remaining text, countdown, age, sorting, error messages).
-- Still planned: the Xcode app itself, then `AgyUsageProbe` and the switch flow.
+- Still planned: the dashboard UI in the app, then `AgyUsageProbe` and the switch flow.
 
 ### Quota sources
 

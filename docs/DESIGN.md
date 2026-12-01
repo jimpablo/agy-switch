@@ -118,8 +118,17 @@ AgyCore（Swift Package，纯逻辑 + 对外部程序的调用）
   ├ AgyUsageProbe   本地 agy -p "/usage"
   └ SnapshotStore   快照存储
 
-AgySwitch.app   窗口 App（看板），第 4 步再建
+App/AgySwitch.xcodeproj   窗口 App（看板），依赖本地包 AgyCore
 ```
+
+- App 工程（2026-11-30 建立，Xcode 27.2）：
+  - 只做 macOS；Swift 6；默认在主线程（`MainActor`）上运行；签名用 "Sign to Run Locally"，不需要开发者账号。
+  - 工程文件是 Xcode 27 的新格式 `project.xcproj`：纯文本，改了什么设置可以直接看 diff。
+  - 本地包路径写成 `..`（相对 `App/`），不写死仓库文件夹名，换个文件夹名克隆也能用。
+- **不开 App 沙盒**（2026-11-30）：
+  - App 要运行 `/usr/bin/open`、`cua-driver`，以后还要运行 `agy`，并且要写 `~/Library/Application Support/AgySwitch/`。
+  - 开着沙盒，这些操作会被拦住，或者被改到沙盒自己的文件夹里。
+  - 本工具只在本机自用、不上架 App Store，不需要沙盒。
 
 - 页面读取在 v1 交给 cua-driver 执行（依赖 CuaDriver.app 在后台运行，系统权限挂在它身上，本工具无需申请权限）。
 - 通过 `PageReader` 接口隔离，以后可替换为自己用 `AXUIElement` 实现的读取。
@@ -263,7 +272,7 @@ AgySwitch.app   窗口 App（看板），第 4 步再建
 1. 项目骨架、数据模型、设计文档 ✅
 2. 页面文字解析器 + 单元测试（用实测内容脱敏后的样例）✅
 3. 用 `cua-driver call` 实现 WebQuotaProbe ✅（全局锁、冷却时间放到第 4 步，由 App 负责）
-4. 窗口 App（Xcode 工程）：账号看板 ← 下一步
+4. 窗口 App（Xcode 工程）：账号看板 ← 进行中（工程已建好，下一步做界面）
 5. 切换流程
 6. （可选）用 Swift 自己实现页面读取，替换 cua-driver
 
