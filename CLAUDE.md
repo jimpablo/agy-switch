@@ -75,7 +75,7 @@ Releases are DMGs on GitHub Releases (no Homebrew yet, DESIGN §9). The app is v
     - Do not use a `LazyVStack` with a pinned header: it scrolled even worse in testing.
     - Keep `.textSelection` on the email and error notices only. Hundreds of selectable texts make scrolling stutter.
   - Header and rows share column widths via `DashboardLayout`.
-  - Reordering is drag-and-drop from the row's handle (`.draggable` / `.dropDestination`). `SampleData` (Debug only) serves previews and the `-sampleData` launch argument: fake data, no Chrome, no agy.
+  - Reordering is drag-and-drop from the row's handle (`.draggable` / `.dropDestination`). `SampleData` (Debug only) serves previews and the `-sampleData` launch argument: fake data, no Chrome, no agy. It also feeds the README screenshot (DESIGN §9.1, `scripts/frame-screenshot.swift`), so it shows only common states.
 
 ### Quota sources
 

@@ -18,6 +18,10 @@ AgySwitch 在一个窗口里显示你每个 Ultra 账号的额度：Gemini 和 C
 
 *A macOS dashboard for the Antigravity quota of several Google AI Ultra accounts. Quota is read from the official web page in each account's own Chrome profile, never through OAuth tokens or private APIs. The UI is in Chinese.*
 
+<p align="center">
+  <img src="docs/images/screenshot.png" alt="AgySwitch 看板：每个账号一行，显示四项额度、恢复倒计时和查询时间">
+</p>
+
 ## 安全
 
 常见的额度工具会先提取账号的 OAuth token，再拿它调用 Google 的内部接口。在第三方工具里使用 Antigravity 的登录凭据，正是服务条款禁止的做法。AgySwitch 的做法不同：

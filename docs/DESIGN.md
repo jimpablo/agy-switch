@@ -343,6 +343,11 @@ App/AgySwitch/              窗口 App（SwiftUI）
 - 未加入 Apple Developer Program，App 只有 ad-hoc 签名，没有经过公证。用户第一次打开时，需要在"系统设置 → 隐私与安全性"中选择"仍要打开"。
 - 版本号取自工程的 `MARKETING_VERSION`。Bundle ID 为 `io.github.jimpablo.AgySwitch`。最低系统版本为 macOS 26（可以编译，但只在 macOS 27.2 上实际运行过）。
 - App 图标的源文件是 `App/AgySwitch/AppIcon.icon`（Icon Composer 格式），见 9.2。
+- README 截图 `docs/images/screenshot.png` 的做法：
+  1. 用演示模式（`-sampleData`）运行 Debug 版。演示数据只包含常见状态，没有真实邮箱。
+  2. 把窗口调到最小尺寸（1200×412），并切到前台，这样标题栏的按钮才是彩色的。
+  3. 用 cua-driver 的 `get_window_state`（`screenshot_out_file`）截取窗口。
+  4. 用 `swift scripts/frame-screenshot.swift <截图> docs/images/screenshot.png` 裁掉底部空白（保留圆角）并加上窗口阴影。
 
 ### 9.2 App 图标
 
