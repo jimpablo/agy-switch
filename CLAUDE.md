@@ -1,0 +1,106 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+AgySwitch is a macOS-only tool (Swift 6 + SwiftUI, local use) for people who own several Google AI Ultra accounts. It does two things:
+
+1. Shows each account's official Antigravity quota: the Gemini group and the Claude/GPT group, each with a weekly window and a 5-hour window. Every value carries the time it was queried.
+2. Switches which account the local `agy` CLI and Antigravity.app are signed in to. They share one credential.
+
+`docs/DESIGN.md` (in Chinese) is the source of truth for scope, hard rules, flows, data formats, the roadmap (§9) and verified test results (§10). Read it before changing behavior. Record new decisions and test findings there.
+
+## Commands
+
+The default toolchain is Xcode 27.2 (Swift 6.4.2) via `xcode-select`. If Swift Testing can't be found, prefix commands with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
+
+```sh
+swift build
+swift test                                   # all tests (Swift Testing: @Test / #expect, not XCTest)
+swift test --filter snapshotSurvivesJSONRoundTrip   # single test by name
+swift run agyq                               # CLI entry point
+```
+
+## Architecture
+
+- **`AgyCore`** (library) holds all logic with no UI. It is shared by the `agyq` CLI and by the menubar app. The app will be an Xcode project that depends on this package; it does not exist yet (roadmap step 4).
+- **`agyq`** is the **read-only** interface for coding agents (Claude Code, Codex, Grok Build, ZCode), exposed via a SKILL.md. It must never expose account switching.
+- `Models.swift`:
+  - `Account` stores only `email` + `tier`. There is deliberately no Chrome profile field.
+  - `QuotaSnapshot` → `QuotaGroup` → `QuotaWindow`.
+  - Synthesized `Codable` omits nil keys; dates are ISO 8601.
+- Planned modules (DESIGN §5): `QuotaPageParser` (pure, fixture-tested), `PageReader` protocol + `CuaDriverPageReader`, `WebQuotaProbe`, `AgyUsageProbe`, `AccountStore`, `SnapshotStore`. Data lives in `~/Library/Application Support/AgySwitch/`.
+
+### Quota sources
+
+**Web page (any account).** Fixed, deterministic flow; no AI model is involved.
+
+```sh
+open -g -na "Google Chrome" --args --profile-email=<email> \
+  "https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Models"
+```
+
+1. Chrome picks the profile itself. An unknown email is silently ignored and the page opens in the last-used profile, so always verify the email shown on the page.
+2. Read the page via `cua-driver call get_window_state` (`tree_format: "elements"`). Keep only AXWebArea descendants: the output has `depth` in DFS order, not `parent_index`.
+3. Close only our own tab by pressing its tab-strip "Close" button. Never use Cmd+W.
+4. Parse English text only:
+   - group headings `Gemini Models` and `Claude and GPT models`;
+   - row labels `Weekly Limit Remaining` and `Five Hour Limit Remaining`;
+   - `NN%` and the relative "fully refresh in …" text.
+5. When the weekly limit is exhausted, the 5h row has no percentage.
+
+**Current account only.** `agy -p "/usage" --output-format json` uses no quota but returns no email.
+- Buckets are `gemini-weekly`, `gemini-5h`, `3p-weekly` and `3p-5h`, each with `remaining_fraction` and an exact `reset_time`.
+- `reset_time` of `1970-01-01T00:00:00Z` means "no reset time".
+
+### Login / switch
+
+Adding an account means its first login; there is no separate add flow. The app plays the role of a terminal:
+
+1. Spawn `agy acp --login` and keep it alive, because the URL's PKCE challenge is bound to that process.
+2. Show the URL printed on stdout.
+3. Write the user-pasted auth code to stdin.
+
+Results:
+
+| Result | Exit code | Output |
+|---|---|---|
+| Success | 0 | `Logged in as <email>.` |
+| Cancel or bad code | 1 | — |
+
+- A success overwrites the old login with no logout needed. A failure keeps the old login.
+- The "current account" is the last successful login through this tool; the user never switches elsewhere.
+- Logout, if ever needed, uses the ACP `logout` method (sent after `initialize`).
+
+## Hard rules (DESIGN §2)
+
+- Never read, copy or write agy credentials (Keychain service `gemini` / account `antigravity`).
+- Never call Google APIs directly (e.g. `GetUserQuotaSummary`).
+- Never read any Chrome file (`Local State`, cookies).
+- Never use cua-driver `browser_*` tools or Chrome remote debugging.
+- On the quota page: open, read, and close our own tab only. Never click page controls.
+- Every switch is started by the user, and the user clicks "Allow" in the browser.
+- No auto-rotation, and no auto-refresh in v1.
+- Auth codes stay in memory only: never log, persist or echo them.
+- Never show "…"-redacted URLs as clickable links.
+- Repo and fixtures use only `@example.com` emails. Never commit real emails or Chrome profile names; profile names can contain private notes.
+- Refresh guards:
+  - web: at most once per minute per account;
+  - CLI: at most once per 10 s;
+  - refresh-all: wait 3–5 s between accounts;
+  - `agyq`: return the cache unless it is older than 15 min.
+
+## cua-driver gotchas (0.69.0, run as `cua-driver call <tool> '<json>'`)
+
+- It requires the CuaDriver.app daemon to be running. That app holds the Accessibility permission, so this tool doesn't need it.
+- Element tokens belong to a session: pass the same `"session"` label to `get_window_state` and `click`.
+- Antigravity.app web controls ignore background presses; use `"delivery_mode": "foreground"`.
+
+## Conventions
+
+- Code comments and docs are written in Chinese. Keep the explanatory comments, and work in small, verifiable steps.
+- Commits use Conventional Commits:
+  - subject: `type: imperative summary`, at most 50 chars (types: feat / fix / docs / test / refactor / chore);
+  - then a blank line and a body explaining why.
+  - One logical change per commit, with tests passing.
