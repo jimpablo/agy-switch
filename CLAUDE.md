@@ -28,7 +28,7 @@ AGY_LIVE_EMAIL=<email> swift test --filter liveWebQuotaProbe   # opt-in: really 
 - The app is a regular window app with an account dashboard, not a menu bar extra (user decision).
 - There is no CLI or agent interface. The planned `agyq` + SKILL.md was dropped (DESIGN §7).
 - `Models.swift`:
-  - `Account` stores only `email` + `tier`. There is deliberately no Chrome profile field.
+  - `Account` stores only `email` + an optional `tier`. There is deliberately no Chrome profile field.
   - `QuotaSnapshot` → `QuotaGroup` → `QuotaWindow`.
   - Synthesized `Codable` omits nil keys; dates are ISO 8601.
 - Web quota pipeline:
@@ -36,7 +36,8 @@ AGY_LIVE_EMAIL=<email> swift test --filter liveWebQuotaProbe   # opt-in: really 
   - `ChromeWindowState`: cua-driver elements → tabs + web content.
   - `CommandRunner` / `ProcessRunner`, `CuaDriverClient`: run `cua-driver call …`.
   - `WebQuotaProbe` (+ `QuotaBrowser` protocol, `ChromeBrowser`): the open → read → close flow, tested against a simulated Chrome.
-- Still planned (DESIGN §5): `AgyUsageProbe`, `AccountStore`, `SnapshotStore`, plus the lock and cooldowns. Data lives in `~/Library/Application Support/AgySwitch/`.
+- `Storage.swift`: `AccountList` and `SnapshotList` are plain values; `JSONFile` saves them atomically to `~/Library/Application Support/AgySwitch/` (`AppData`).
+- Still planned: the refresh coordinator (lock, cooldowns, refresh-all spacing), display formatting, the app itself, then `AgyUsageProbe` and the switch flow.
 
 ### Quota sources
 

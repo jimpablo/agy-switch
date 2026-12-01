@@ -14,9 +14,10 @@ public struct Account: Codable, Sendable, Equatable, Identifiable {
     public var id: String { email }
 
     public let email: String
-    public var tier: Tier
+    /// 会员等级。还没设置时为 nil：第一次查到额度后，用页面识别出的等级填入（DESIGN §6.2）。
+    public var tier: Tier?
 
-    public init(email: String, tier: Tier) {
+    public init(email: String, tier: Tier? = nil) {
         self.email = email
         self.tier = tier
     }
