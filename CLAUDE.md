@@ -36,9 +36,9 @@ Releases are DMGs on GitHub Releases (no Homebrew yet, DESIGN §9). The app is v
   - The package path is `..` (relative to `App/`). Never hard-code the repo folder name.
   - macOS only, Swift 6, default actor isolation `MainActor`, signed "Sign to Run Locally".
   - The development language is `zh-Hans`, so dates and system menus are Chinese.
-  - App Sandbox is off on purpose (DESIGN §5): the app runs `/usr/bin/open`, `cua-driver` and later `agy`.
+  - App Sandbox is off on purpose (DESIGN §5): the app runs `/usr/bin/open`, `cua-driver` and `agy`.
   - Xcode auto-stages new files and can create a nested `.git`; check `git status` after Xcode adds files. Close any window that has `Package.swift` open before working in the app project.
-- There is no CLI or agent interface. The planned `agyq` + SKILL.md was dropped (DESIGN §7).
+- There is no CLI or agent interface. The planned `agyq` + SKILL.md was dropped (DESIGN §1.2).
 - `Models.swift`:
   - `Account` stores only `email` + an optional `tier`. There is deliberately no Chrome profile field.
   - `QuotaSnapshot` → `QuotaGroup` → `QuotaWindow`.
@@ -71,7 +71,7 @@ Releases are DMGs on GitHub Releases (no Homebrew yet, DESIGN §9). The app is v
 - App (`App/AgySwitch/`): `DashboardView`, `AccountRow`, `SwitchSheet` (+ `LoginFlowView`), `AddAccountSheet`.
   - The board is a plain `VStack` in a `ScrollView`, with the header (`DashboardHeader`) outside the scroll area. This keeps trackpad scrolling smooth.
     - Do not use a `List`: it re-renders rows while scrolling.
-    - Do not use a `LazyVStack` with a pinned header: the user found it even worse.
+    - Do not use a `LazyVStack` with a pinned header: it scrolled even worse in testing.
     - Keep `.textSelection` on the email and error notices only. Hundreds of selectable texts make scrolling stutter.
   - Header and rows share column widths via `DashboardLayout`.
   - Reordering is drag-and-drop from the row's handle (`.draggable` / `.dropDestination`). `SampleData` (Debug only) serves previews and the `-sampleData` launch argument: fake data, no Chrome, no agy.
@@ -131,7 +131,7 @@ Results:
 | Cancel or bad code | 1 | — |
 
 - A success overwrites the old login with no logout needed. A failure keeps the old login.
-- The "current account" is the last successful login through this tool; the user never switches elsewhere.
+- The "current account" is the last successful login through this tool, corrected from agy's statusLine `email` (DESIGN §8.3).
 - Logout, if ever needed, uses the ACP `logout` method (sent after `initialize`).
 
 ## Hard rules (DESIGN §2)

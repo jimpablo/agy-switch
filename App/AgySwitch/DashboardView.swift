@@ -1,7 +1,7 @@
 import AgyCore
 import SwiftUI
 
-/// 看板：顶部工具栏 + 表头 + 每个账号一行，按用户排好的顺序（可以拖动调整，DESIGN §1 "看板界面"）。
+/// 看板：顶部工具栏 + 表头 + 每个账号一行，按用户排好的顺序（可以拖动调整，DESIGN §7）。
 /// 这里只负责显示；刷新和切换的规则都在 AgyCore 里。
 struct DashboardView: View {
     let dashboard: Dashboard
@@ -62,7 +62,7 @@ struct DashboardView: View {
                     Divider()
                     // ScrollViewReader：新加的号在最下面，加完自动滚过去
                     ScrollViewReader { proxy in
-                        // 触控板滑动要顺（2026-12-01 用户反馈）：
+                        // 触控板滑动要顺：
                         // - 不用 List：它在 macOS 上边滚边复用、重画行，行里内容多时会卡；
                         // - 也不用 LazyVStack + 固定表头：滚动的每一帧都要重新算哪些行可见、表头放哪，用户试过更卡；
                         // - 用普通 VStack：二十几行一次画好，滚动时只是移动画面，SwiftUI 不用做任何事。
@@ -92,7 +92,7 @@ struct DashboardView: View {
     }
 
     /// 每一行的底色：
-    /// - 正在查的那一行淡黄色：刷新全部时一眼看出查到哪了（用户要求，2026-12-01）；
+    /// - 正在查的那一行淡黄色：刷新全部时一眼看出查到哪了；
     /// - 当前登录的号淡蓝色。正在查当前号时，黄色优先。
     private func rowBackground(for account: Account) -> Color {
         if dashboard.status(of: account.email) == .refreshing {

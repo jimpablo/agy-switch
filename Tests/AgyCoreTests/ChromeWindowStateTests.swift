@@ -4,7 +4,7 @@ import Testing
 
 // ChromeWindowState 的测试：把 cua-driver get_window_state（elements 格式）的结果，
 // 分成"标签栏"和"网页内容区"两部分。
-// 样例 chrome-window-elements.json 是手写的，但键名和结构照实测格式（DESIGN §10 "读取方式定稿"）。
+// 样例 chrome-window-elements.json 是手写的，但键名和结构照实测格式（DESIGN §10.4）。
 
 private func loadWindow() throws -> ChromeWindowState {
     let response = try JSONDecoder().decode(WindowStateResponse.self,

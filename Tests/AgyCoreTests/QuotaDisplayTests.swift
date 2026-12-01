@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import AgyCore
 
-// 看板显示格式的测试（DESIGN §1 "看板界面"）。
+// 看板显示格式的测试（DESIGN §7）。
 
 private let now = Date(timeIntervalSince1970: 1_796_000_000)
 

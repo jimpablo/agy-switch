@@ -21,7 +21,7 @@ enum DashboardLayout {
     }
 }
 
-/// 看板最上面的表头：列名只写一次，不在每一行重复（2026-12-01 用户反馈"整体布局美化"）。
+/// 看板最上面的表头：列名只写一次，不在每一行重复，行可以更矮。
 struct DashboardHeader: View {
     var body: some View {
         HStack(spacing: DashboardLayout.spacing) {
@@ -73,7 +73,7 @@ struct AccountRow: View {
                     .foregroundStyle(.tertiary)
                     .frame(width: DashboardLayout.handleWidth, height: 28)
                     .contentShape(Rectangle())
-                    // 不自定义拖动预览：macOS 会把预览裁成把手那么窄，只露出邮箱的头两个字母（用户反馈的 bug）。
+                    // 不自定义拖动预览：macOS 会把预览裁成把手那么窄，只露出邮箱的头两个字母。
                     // 用默认预览（把手本身），拖到哪一行由那一行的蓝框提示
                     .draggable(account.email)
                     .help("按住拖动，调整顺序")
@@ -122,13 +122,13 @@ struct AccountRow: View {
         VStack(alignment: .leading, spacing: 5) {
             // 只有邮箱和失败原因能直接选中复制。
             // 每个数字都能选中时，滚动明显变卡（macOS 上能选中的文字背后是一个较重的系统文本控件，二十几行就是两百多个）。
-            // 数字要复制时，用右键"复制额度"一次复制整行（2026-12-01）
+            // 数字要复制时，用右键"复制额度"一次复制整行
             Text(account.email)
                 .font(.body.weight(.medium))
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .textSelection(.enabled)
-            // 当前登录的号不再单独标"当前"：右边的按钮已经显示"已登录"（用户决定，2026-12-01）
+            // 当前登录的号不再单独标"当前"：右边的按钮已经显示"已登录"
             HStack(spacing: 6) {
                 TierBadge(tier: account.tier)
                 if let detected = mismatchedTier {

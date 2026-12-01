@@ -3,7 +3,7 @@ import Foundation
 // 把 cua-driver `get_window_state`（tree_format: "elements"）的结果分成两部分：
 // 标签栏（用来认出并关闭我们自己开的标签页）和网页内容区（交给 QuotaPageParser）。
 //
-// 为什么靠 parent_index 判断内容区（DESIGN §10 "读取方式定稿"）：
+// 为什么靠 parent_index 判断内容区（DESIGN §10.4）：
 // depth 和 markdown 缩进都会省略中间容器，不代表真实层级，曾经把标签栏混进内容区。
 // parent_index 是每个元素真实的上级，顺着它往上走能到 AXWebArea，才是网页里的元素。
 

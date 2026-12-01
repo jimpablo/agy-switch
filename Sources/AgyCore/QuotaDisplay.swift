@@ -1,6 +1,6 @@
 import Foundation
 
-// 看板上的显示格式（DESIGN §1 "看板界面"）。
+// 看板上的显示格式（DESIGN §7）。
 // 都是纯函数：输入数据，输出要显示的文字。放在 AgyCore 里，不打开 App 也能测试。
 
 public enum QuotaDisplay {
@@ -25,7 +25,7 @@ public enum QuotaDisplay {
     static let lowThreshold = 0.2
 
     /// 剩余额度怎么显示。是否用完看说明文字（status），不看数字：页面上的百分比是四舍五入的。
-    /// 数字和官方网页一样，只显示四舍五入后的整数（用户决定，2026-12-01）：网页显示 100% 我们也显示 100%，
+    /// 数字和官方网页一样，只显示四舍五入后的整数：网页显示 100% 我们也显示 100%，
     /// 不再用 ">99%" / "<1%"。"已经用过一点"由旁边的恢复倒计时体现。本地 agy 给的是精确小数，同样四舍五入，两种来源一致。
     public static func remaining(_ window: QuotaWindow) -> Remaining {
         switch window.status {
@@ -74,7 +74,7 @@ public enum QuotaDisplay {
         return "\(minutes / 1_440) 天前"
     }
 
-    /// 额度的名字，例如 "Gemini weekly"、"Claude/GPT 5h"（用户决定用英文的 5h / weekly）。
+    /// 额度的名字，例如 "Gemini weekly"、"Claude/GPT 5h"（和官方 agy 一样用英文的 5h / weekly）。
     public static func label(group: String, kind: QuotaWindowKind) -> String {
         // switch 表达式（Swift 5.9 起）：switch 可以直接产生一个值
         let name = switch group {

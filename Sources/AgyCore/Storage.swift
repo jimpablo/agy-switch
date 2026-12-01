@@ -7,7 +7,7 @@ import Foundation
 
 // MARK: - 账号表
 
-/// 账号表，按添加顺序排列。存成 accounts.json：一个数组，每项 `{ "email", "tier" }`（DESIGN §6.2）。
+/// 账号表，按看板上的顺序排列（用户可以拖动调整）。存成 accounts.json：一个数组，每项 `{ "email", "tier" }`（DESIGN §6.2）。
 public struct AccountList: Equatable, Sendable {
     public private(set) var accounts: [Account]
 
