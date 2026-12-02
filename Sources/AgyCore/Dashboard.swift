@@ -80,6 +80,8 @@ public final class Dashboard {
     public static let cooldown: TimeInterval = 60
     /// 本地 agy 多久之内不重复查：只为防止连点（DESIGN §4）
     public static let agyCooldown: TimeInterval = 10
+    /// 回到 App 时，多久之内不重复确认当前账号（DESIGN §8.3）
+    public static let currentRecheckInterval: TimeInterval = 30
 
     public private(set) var accounts = AccountList()
     public private(set) var snapshots = SnapshotList()
@@ -107,6 +109,8 @@ public final class Dashboard {
     @ObservationIgnored private let agy: (any AgyStatusReading)?
     @ObservationIgnored private let environment: DashboardEnvironment
     @ObservationIgnored private var cancelRequested = false
+    /// 上次向 agy 确认当前账号的时间（包括刷新当前号时顺带确认的）
+    @ObservationIgnored private var lastCurrentCheck: Date?
 
     public init(data: AppData, fetcher: any QuotaFetching, agy: (any AgyStatusReading)? = nil,
                 environment: DashboardEnvironment = DashboardEnvironment()) {
@@ -126,6 +130,10 @@ public final class Dashboard {
         accounts = try data.accounts.load() ?? AccountList()
         snapshots = try data.snapshots.load() ?? SnapshotList()
         current = try data.current.load()
+        // 旧版本可能记下了不在看板里的号
+        if let email = current?.email, accounts.account(for: email) == nil {
+            current = nil
+        }
     }
 
     public func status(of email: String) -> RowStatus {
@@ -143,6 +151,7 @@ public final class Dashboard {
     /// 用户可能在本工具之外登录过别的号（比如在 Antigravity.app 里），所以不能只信 current.json。
     public func checkCurrentAccount() async {
         guard let agy, !isRefreshing, !isSwitching else { return }
+        lastCurrentCheck = environment.now()
         isRefreshing = true
         isCheckingCurrent = true
         defer {
@@ -157,6 +166,16 @@ public final class Dashboard {
         }
     }
 
+    /// 回到 App 时再确认一次：用户可能刚在终端或 Antigravity.app 里换了号。
+    /// 30 秒内确认过就不再启动 agy，免得来回切换窗口时反复启动。
+    public func recheckCurrentAccount() async {
+        if let last = lastCurrentCheck,
+           environment.now().timeIntervalSince(last) < Self.currentRecheckInterval {
+            return
+        }
+        await checkCurrentAccount()
+    }
+
     /// 等查额度时启动的 agy 全部退出。查完就显示结果，agy 在后台退出（约 4 秒）；
     /// 切换账号前要等它退完，否则会被当成"agy 命令行在运行"，两个 agy 也不该同时在跑。
     public func waitForAgyToExit() async {
@@ -164,8 +183,18 @@ public final class Dashboard {
     }
 
     /// 记下 agy 现在登录的号；和原来一样就不动（保留原来的时间）。
+    /// 不在看板里的号多半是用户故意不加的：不添加、不提示，也不记下它的邮箱，
+    /// 只是看板上没有号再标成"已登录"（DESIGN §8.3）。
     private func setCurrent(_ email: String) {
         let email = AccountList.normalize(email)
+        lastCurrentCheck = environment.now()
+        guard accounts.account(for: email) != nil else {
+            if current != nil {
+                current = nil
+                save()
+            }
+            return
+        }
         guard current?.email != email else { return }
         current = CurrentAccount(email: email, since: environment.now())
         save()
@@ -308,6 +337,7 @@ public final class Dashboard {
         let email = AccountList.normalize(email)
         accounts.add(email: email)
         current = CurrentAccount(email: email, since: environment.now())
+        lastCurrentCheck = environment.now()
         save()
     }
 
@@ -331,6 +361,10 @@ public final class Dashboard {
         accounts.remove(email: email)
         snapshots.remove(email: email)
         statuses[AccountList.normalize(email)] = nil
+        // 删掉的是当前登录的号：和"登录的号不在看板里"一样，不再记着它
+        if isCurrent(email) {
+            current = nil
+        }
         save()
     }
 
@@ -345,6 +379,8 @@ public final class Dashboard {
             try data.snapshots.save(snapshots)
             if let current {
                 try data.current.save(current)
+            } else {
+                try data.current.remove()
             }
             storageError = nil
         } catch {

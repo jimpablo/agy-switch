@@ -417,6 +417,109 @@ private func makeDashboard(_ fetcher: FakeFetcher, agy: FakeAgy, data: AppData, 
     #expect(dashboard.currentCheckError == "没能确认 agy 当前登录的账号：agy 没有登录。")
 }
 
+/// 回到 App 时再确认：30 秒内确认过就不启动 agy，过了就再确认，发现在别处换过号。
+@MainActor
+@Test func recheckCurrentAccountWaitsThirtySeconds() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let clock = Clock(now)
+    let agy = FakeAgy([agyStatus("alice@example.com", quota: false), agyStatus("bob@example.com", quota: false)])
+    let dashboard = makeDashboard(FakeFetcher([:]), agy: agy, data: data,
+                                  emails: ["alice@example.com", "bob@example.com"], clock: { clock.now })
+    await dashboard.checkCurrentAccount()
+
+    clock.now = now.addingTimeInterval(20)
+    await dashboard.recheckCurrentAccount()
+    #expect(await agy.calls == [false])
+    #expect(dashboard.isCurrent("alice@example.com"))
+
+    clock.now = now.addingTimeInterval(40)
+    await dashboard.recheckCurrentAccount()
+    #expect(await agy.calls == [false, false])
+    #expect(dashboard.isCurrent("bob@example.com"))
+    #expect(!dashboard.isCurrent("alice@example.com"))
+}
+
+/// 确认失败也算确认过：agy 没登录时，来回切换窗口不会反复启动 agy。
+@MainActor
+@Test func recheckAfterFailedCheckAlsoWaits() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let clock = Clock(now)
+    let agy = FakeAgy([.failure(.notLoggedIn)])
+    let dashboard = makeDashboard(FakeFetcher([:]), agy: agy, data: data, emails: ["alice@example.com"],
+                                  clock: { clock.now })
+    await dashboard.checkCurrentAccount()
+
+    clock.now = now.addingTimeInterval(10)
+    await dashboard.recheckCurrentAccount()
+    #expect(await agy.calls == [false])
+}
+
+/// agy 登录的号不在看板里（用户故意不加的）：不添加、不记下它的邮箱，原来标成"当前"的号也不再是当前。
+@MainActor
+@Test func accountOffBoardIsNotRecorded() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let agy = FakeAgy([agyStatus("carol@example.com", quota: false)])
+    let dashboard = makeDashboard(FakeFetcher([:]), agy: agy, data: data, emails: ["alice@example.com"])
+    dashboard.recordLogin(email: "alice@example.com")
+
+    await dashboard.checkCurrentAccount()
+
+    #expect(dashboard.current == nil)
+    #expect(!dashboard.isCurrent("alice@example.com"))
+    #expect(dashboard.accounts.accounts.map(\.email) == ["alice@example.com"])
+    #expect(try data.current.load() == nil)
+    #expect(dashboard.currentCheckError == nil)
+}
+
+/// 刷新时才发现登录的号不在看板里：额度不记，点的这个号改用网页查。
+@MainActor
+@Test func refreshWithOffBoardLoginFallsBackToWeb() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let fetcher = FakeFetcher(["alice@example.com": fetched("alice@example.com")])
+    let agy = FakeAgy([agyStatus("carol@example.com")])
+    let dashboard = makeDashboard(fetcher, agy: agy, data: data, emails: ["alice@example.com"])
+    dashboard.recordLogin(email: "alice@example.com")
+
+    #expect(await dashboard.refresh("alice@example.com") == .fetched)
+
+    #expect(dashboard.current == nil)
+    #expect(await fetcher.calls == ["alice@example.com"])
+    #expect(dashboard.snapshots.latest(for: "carol@example.com") == nil)
+    #expect(try data.current.load() == nil)
+}
+
+/// 删掉当前登录的号：也不再记着它。
+@MainActor
+@Test func removingCurrentAccountForgetsIt() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let dashboard = makeDashboard(FakeFetcher([:]), data: data, emails: ["alice@example.com"])
+    dashboard.recordLogin(email: "alice@example.com")
+
+    dashboard.removeAccount(email: "alice@example.com")
+
+    #expect(dashboard.current == nil)
+    #expect(try data.current.load() == nil)
+}
+
+/// 旧版本记下的、不在看板里的号，读进来时就忽略。
+@MainActor
+@Test func loadIgnoresCurrentAccountOffBoard() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    try data.accounts.save(AccountList([Account(email: "alice@example.com")]))
+    try data.current.save(CurrentAccount(email: "carol@example.com", since: now))
+    let dashboard = Dashboard(data: data, fetcher: FakeFetcher([:]))
+
+    try dashboard.load()
+
+    #expect(dashboard.current == nil)
+}
+
 /// 当前登录的号用本地 agy 查，不开网页。
 @MainActor
 @Test func refreshCurrentAccountUsesAgy() async throws {

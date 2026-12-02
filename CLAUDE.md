@@ -53,7 +53,8 @@ Releases are DMGs on GitHub Releases (no Homebrew yet, DESIGN §9). The version 
 - Local agy: `AgyStatus` (statusLine JSON → email + `QuotaSnapshot`, pure) and `AgyStatusProbe` (runs agy in a pty, see "Quota sources").
 - `Dashboard` (`@MainActor @Observable` view model): accounts, snapshots, current account, per-row status, refresh rules.
   - The current account is refreshed through agy, the others through the web. If agy reports another email, the current account is corrected and the clicked row falls back to the web.
-  - `checkCurrentAccount()` runs when the window appears. It asks agy for the email only, records no quota, and doesn't count as auto-refresh.
+  - `checkCurrentAccount()` runs when the window appears, and `recheckCurrentAccount()` whenever the app becomes active again (skipped if confirmed in the last 30 s). They ask agy for the email only, record no quota, and don't count as auto-refresh.
+  - If agy is logged in to an email that isn't on the board, `current` becomes nil and `current.json` is removed. No row is marked current. The app doesn't add the account, prompt about it, or store its email: the user often leaves accounts off on purpose (DESIGN §8.3).
   - Refresh-all is strictly sequential, in board order (user decision, DESIGN §4). Never parallelize it.
   - The user can reorder accounts by dragging or via the context menu (`Dashboard.moveAccounts`). The order is saved in `accounts.json`.
   - Refresh and switch are mutually exclusive (`beginSwitch` / `endSwitch`), because the quota probe identifies its tab as "the new tab".

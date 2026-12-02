@@ -1,4 +1,5 @@
 import AgyCore
+import AppKit
 import SwiftUI
 
 /// 看板：顶部工具栏 + 表头 + 每个账号一行，按用户排好的顺序（可以拖动调整，DESIGN §7）。
@@ -33,6 +34,10 @@ struct DashboardView: View {
             }
             // 窗口出现时确认一次 agy 现在登录的是谁（只看邮箱，约 1 秒）
             .task { await dashboard.checkCurrentAccount() }
+            // 回到 App 时再确认一次：用户可能刚在终端或 Antigravity.app 里换了号（30 秒内确认过就跳过）
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                Task { await dashboard.recheckCurrentAccount() }
+            }
     }
 
     private func banner(_ text: String, color: Color) -> some View {

@@ -152,6 +152,12 @@ public struct JSONFile<Value: Codable>: Sendable {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         try encoder.encode(value).write(to: url, options: .atomic)
     }
+
+    /// 删除文件（没有就什么也不做）。之后 load() 返回 nil。
+    public func remove() throws {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        try FileManager.default.removeItem(at: url)
+    }
 }
 
 /// App 的数据文件夹和里面的文件。
