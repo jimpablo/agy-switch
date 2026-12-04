@@ -312,3 +312,24 @@ func stopAllStopsAgyThatIsStillReading() async throws {
     }
     #expect((try? fakePID(in: folder)) == nil)
 }
+
+/// 启动 agy 之前、等 agy 退出时（切换账号检查冲突之前），都先收拾以前的 AgySwitch 留下的 agy。
+@Test(.timeLimit(.minutes(1)))
+func probeCleansUpLeftoversFirst() async throws {
+    let folder = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let calls = CallCounter()
+    var probe = AgyStatusProbe(executable: try fakeAgy(in: folder, try statusScript()))
+    probe.cleanUpLeftovers = { await calls.increment() }
+
+    await probe.waitUntilStopped()
+    #expect(await calls.count == 1)
+    _ = try await probe.read(includeQuota: false)
+    #expect(await calls.count == 2)
+    await probe.waitUntilStopped()
+}
+
+private actor CallCounter {
+    private(set) var count = 0
+    func increment() { count += 1 }
+}

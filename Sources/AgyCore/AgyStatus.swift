@@ -37,7 +37,8 @@ public protocol AgyStatusReading: Sendable {
     /// includeQuota 为 false 时只确认登录的是谁（约 0.5 秒），不等额度。
     /// 拿到数据就返回；agy 在后台正常退出（约 4 秒），用 waitUntilStopped() 等它退完。
     func read(includeQuota: Bool) async throws -> AgyStatus
-    /// 等之前启动的 agy 全部退出。再启动 agy 之前要等（比如切换账号：否则会把正在退出的它当成"agy 在运行"）
+    /// 等之前启动的 agy 全部退出（以前的 AgySwitch 留下的也结束掉）。
+    /// 再启动 agy 之前要等（比如切换账号：否则会把正在退出的它当成"agy 在运行"）
     func waitUntilStopped() async
     /// App 退出前调用：结束所有还开着的 agy（包括还在读数据的），等它们退完；之后不再启动新的。
     func stopAll() async

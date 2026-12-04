@@ -12,6 +12,7 @@ import os
 //   退出在后台进行（AgyProcesses）；下一次启动 agy 之前先等它退完，同一时间只有一个我们启动的 agy。
 // - App 退出前要结束所有我们启动的 agy（stopAll）。不然 App 一退出，agy 就没人管了：
 //   它没有控制终端，收不到 SIGHUP，会带着用户的 MCP 服务一直开着（2026-12-04 实测，DESIGN §4.3）。
+//   App 崩溃、被强制退出时来不及，下次启动 agy 之前再收拾（AgyLeftovers）。
 // - `-p` 模式不会调用 statusLine（2026-11-30 实测），所以必须是交互模式，而交互模式要求 stdin/stdout 是终端。
 
 public struct AgyStatusProbe: AgyStatusReading {
@@ -28,16 +29,19 @@ public struct AgyStatusProbe: AgyStatusReading {
     /// 一直这样超过这个时间，才算没登录
     var loginGrace: Duration = .seconds(5)
     var now: @Sendable () -> Date = { Date() }
+    /// 启动 agy 之前、切换账号检查冲突之前：结束以前的 AgySwitch 留下的 agy（AgyLeftovers）。
+    /// nil = 不做（测试用的假 agy 不该去动电脑上真的进程）
+    var cleanUpLeftovers: (@Sendable () async -> Void)?
     /// 我们启动的 agy：还在运行的、正在后台退出的。复制这个 struct 时共用同一个（actor 是引用类型）
     let processes = AgyProcesses()
 
     public static func live() throws -> AgyStatusProbe {
-        AgyStatusProbe(executable: try AgyLogin.locate())
+        AgyStatusProbe(executable: try AgyLogin.locate(), cleanUpLeftovers: { await AgyLeftovers.cleanUp() })
     }
 
     public func read(includeQuota: Bool) async throws -> AgyStatus {
-        // 上一个 agy 可能还在退出：等它退完再启动新的
-        await processes.wait()
+        // 上一个 agy 可能还在退出：等它退完再启动新的；以前留下的 agy 也先结束掉
+        await waitUntilStopped()
         // App 正在退出：不再启动新的 agy
         guard await processes.isOpen else { throw CancellationError() }
 
@@ -81,6 +85,7 @@ public struct AgyStatusProbe: AgyStatusReading {
 
     public func waitUntilStopped() async {
         await processes.wait()
+        await cleanUpLeftovers?()
     }
 
     public func stopAll() async {
