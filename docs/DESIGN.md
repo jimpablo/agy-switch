@@ -109,6 +109,8 @@ AgySwitch 面向同时拥有多个 Google AI Ultra 账号的用户，提供两�
    - 不直接使用 SIGKILL：agy 启动时会带起用户配置的 MCP 服务，只有正常退出才会一并关闭它们。10 秒后仍未退出才发送 SIGKILL。
    - 再次启动 agy，以及切换账号时检查"agy 是否在运行"之前，先等待上一个 agy 退出。
    - 退出在独立的任务中进行，调用方被取消（例如关闭窗口）也不影响。
+5. App 退出前（⌘Q，或关闭窗口；看板只有一个窗口，关闭即退出）结束所有本工具启动的 agy，包括还在读取数据的，等它们正常退出后再退出 App。窗口先收起，退出期间不再启动新的 agy。
+   - agy 没有控制终端，App 退出后收不到 SIGHUP，会一直运行，并带着用户的 MCP 服务（§10.5）。
 
 ### 4.4 刷新规则
 
@@ -452,6 +454,9 @@ App/AgySwitch/              窗口 App（SwiftUI）
 - 结束 agy：
   - 只发送一次 SIGINT 无法退出；在终端中按两次 Ctrl-C 约 5.4 秒退出；
   - SIGTERM 后 1–4 秒正常退出，用户配置的 MCP 子进程一并关闭；SIGKILL 会让这些子进程残留；
+  - 正常退出时，日志以 `Language server shutting down`、`CLI program exited, shutting down` 结尾；
+  - 启动 agy 的进程退出、虚拟终端的 master 端关闭后，agy 和它的 MCP 子进程继续运行（由 launchd 接管），不会自己退出。此时发送 SIGTERM，约 0.8 秒正常退出，子进程一并关闭（2026-12-04 实测）；
+  - 2026-12-04 发现：App 在查询期间退出，留下的 agy 最长运行了近两天，日志里没有退出记录（从未收到 SIGTERM）。切换账号时它被检测为"agy 命令行"，用户找不到对应的终端。因此加了 §4.3 第 5 步；
   - 官方没有只对单次启动关闭 MCP 的设置。`agy mcp disable` 会永久修改用户配置，不使用。
 - 实测耗时：只确认账号 0.7 秒，确认账号并查询额度 3.7 秒（之后 agy 在后台退出）。结束后没有残留的 agy 进程、MCP 子进程或临时文件夹。读到的额度与 `/usage` 一致。
 - `agy -p "/usage" --output-format json` 需要 8–11 秒，结果在 `command.data.groups[].buckets[]` 中，包含 `remaining_fraction`、`reset_time` 和与网页相同的英文说明，但没有邮箱。ACP 的 `initialize` 返回中也没有邮箱。

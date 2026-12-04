@@ -39,11 +39,14 @@ public protocol AgyStatusReading: Sendable {
     func read(includeQuota: Bool) async throws -> AgyStatus
     /// 等之前启动的 agy 全部退出。再启动 agy 之前要等（比如切换账号：否则会把正在退出的它当成"agy 在运行"）
     func waitUntilStopped() async
+    /// App 退出前调用：结束所有还开着的 agy（包括还在读数据的），等它们退完；之后不再启动新的。
+    func stopAll() async
 }
 
 extension AgyStatusReading {
     /// 默认没有在后台退出的 agy（测试用的假 agy）
     public func waitUntilStopped() async {}
+    public func stopAll() async {}
 }
 
 /// statusLine JSON 里用到的部分，以及怎么把它变成额度快照。

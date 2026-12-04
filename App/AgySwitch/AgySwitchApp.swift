@@ -1,18 +1,19 @@
 import AgyCore
+import AppKit
 import SwiftUI
 
 // App 的入口。@main 表示程序从这里开始运行。
 
 @main
 struct AgySwitchApp: App {
-    /// 整个 App 只有这一个 Dashboard。所有刷新都经过它，"同一时间只查一个号"才成立。
-    /// @State 放在 App 里：App 活多久，它就活多久，不会因为界面重画而重新创建。
-    @State private var startup = Startup.load()
+    /// 看板放在 AppDelegate 里：退出 App 前要用它结束本工具启动的 agy。
+    @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
 
     var body: some Scene {
         // Window（不是 WindowGroup）：看板只需要一个窗口，⌘N 不会再开一个。
+        // 只有一个 Window 时，关掉窗口就是退出 App（也会经过 AppDelegate）。
         Window("AgySwitch", id: "dashboard") {
-            switch startup {
+            switch appDelegate.startup {
             case .ready(let dashboard, let switchEnvironment):
                 DashboardView(dashboard: dashboard, switchEnvironment: switchEnvironment)
             case .failed(let message):
@@ -21,6 +22,29 @@ struct AgySwitchApp: App {
                     .frame(minWidth: 480, minHeight: 300)
             }
         }
+    }
+}
+
+/// 管 App 的启动和退出。
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// 整个 App 只有这一个 Dashboard。所有刷新都经过它，"同一时间只查一个号"才成立。
+    /// 放在这里：App 活多久，它就活多久，不会因为界面重画而重新创建。
+    let startup = Startup.load()
+
+    /// 退出前（⌘Q，或者关掉窗口）先结束本工具启动的 agy（包括还在查的），等它们正常退出（约 1–4 秒）。
+    /// 不等的话，App 一退出 agy 就没人管了：它会带着用户的 MCP 服务一直开着，
+    /// 下次切换账号时被当成"agy 命令行在运行"（2026-12-04 实测，DESIGN §4.3）。
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard case .ready(let dashboard, _) = startup else { return .terminateNow }
+        // 先把窗口收起来，用户看到的是已经退出了；agy 在后台退完再真正退出
+        for window in sender.windows {
+            window.orderOut(nil)
+        }
+        Task {
+            await dashboard.stopAgy()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 }
 

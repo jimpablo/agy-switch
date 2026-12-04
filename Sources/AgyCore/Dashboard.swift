@@ -182,6 +182,12 @@ public final class Dashboard {
         await agy?.waitUntilStopped()
     }
 
+    /// App 退出前调用：结束本工具启动的 agy（包括还在查的），等它们正常退出。
+    /// 不等的话，App 一退出 agy 就没人管了，会一直开着，下次切换时被当成"agy 命令行在运行"（DESIGN §4.3）。
+    public func stopAgy() async {
+        await agy?.stopAll()
+    }
+
     /// 记下 agy 现在登录的号；和原来一样就不动（保留原来的时间）。
     /// 不在看板里的号多半是用户故意不加的：不添加、不提示，也不记下它的邮箱，
     /// 只是看板上没有号再标成"已登录"（DESIGN §8.3）。

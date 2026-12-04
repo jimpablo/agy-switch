@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 
 // 在一个虚拟终端（pty）里以交互模式启动 agy，临时挂一个 statusLine 命令，把状态 JSON 存进临时文件。
 // - `--settings` 只对这一次启动生效、不保存，用户自己的 statusLine 配置不受影响。
@@ -8,7 +9,9 @@ import Foundation
 //   只启动、不发消息，不会生成会话记录（实测：前后都是同样多条）。
 // - 不需要在终端里输入任何东西：拿到数据后结束 agy。
 // - 拿到数据就返回，不等 agy 退出：它正常退出还要约 4 秒，界面不用跟着等。
-//   退出在后台进行（AgyExits）；下一次启动 agy 之前先等它退完，同一时间只有一个我们启动的 agy。
+//   退出在后台进行（AgyProcesses）；下一次启动 agy 之前先等它退完，同一时间只有一个我们启动的 agy。
+// - App 退出前要结束所有我们启动的 agy（stopAll）。不然 App 一退出，agy 就没人管了：
+//   它没有控制终端，收不到 SIGHUP，会带着用户的 MCP 服务一直开着（2026-12-04 实测，DESIGN §4.3）。
 // - `-p` 模式不会调用 statusLine（2026-11-30 实测），所以必须是交互模式，而交互模式要求 stdin/stdout 是终端。
 
 public struct AgyStatusProbe: AgyStatusReading {
@@ -25,8 +28,8 @@ public struct AgyStatusProbe: AgyStatusReading {
     /// 一直这样超过这个时间，才算没登录
     var loginGrace: Duration = .seconds(5)
     var now: @Sendable () -> Date = { Date() }
-    /// 正在后台退出的 agy。复制这个 struct 时共用同一个（actor 是引用类型）
-    let exits = AgyExits()
+    /// 我们启动的 agy：还在运行的、正在后台退出的。复制这个 struct 时共用同一个（actor 是引用类型）
+    let processes = AgyProcesses()
 
     public static func live() throws -> AgyStatusProbe {
         AgyStatusProbe(executable: try AgyLogin.locate())
@@ -34,7 +37,9 @@ public struct AgyStatusProbe: AgyStatusReading {
 
     public func read(includeQuota: Bool) async throws -> AgyStatus {
         // 上一个 agy 可能还在退出：等它退完再启动新的
-        await exits.wait()
+        await processes.wait()
+        // App 正在退出：不再启动新的 agy
+        guard await processes.isOpen else { throw CancellationError() }
 
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("AgySwitch-status-\(UUID().uuidString)")
@@ -54,6 +59,12 @@ public struct AgyStatusProbe: AgyStatusReading {
             try? FileManager.default.removeItem(at: folder)
             throw error
         }
+        guard await processes.register(terminal, folder: folder) else {
+            // 启动的同时 App 开始退出了：马上结束它
+            await terminal.stop()
+            try? FileManager.default.removeItem(at: folder)
+            throw CancellationError()
+        }
 
         let result: Result<AgyStatus, any Error>
         do {
@@ -64,15 +75,16 @@ public struct AgyStatusProbe: AgyStatusReading {
         // 不论结果如何都要结束 agy，但不等它：在后台等它正常退出，再删临时文件夹（agy 退出前还会写日志）。
         // 放在单独的任务里还有一个好处：调用方被取消（比如关掉了窗口）也不影响，
         // 不会因为等待被打断而直接 SIGKILL、留下用户的 MCP 子进程。
-        await exits.add {
-            await terminal.stop()
-            try? FileManager.default.removeItem(at: folder)
-        }
+        await processes.stopInBackground(terminal, folder: folder)
         return try result.get()
     }
 
     public func waitUntilStopped() async {
-        await exits.wait()
+        await processes.wait()
+    }
+
+    public func stopAll() async {
+        await processes.stopAll()
     }
 
     /// 每隔一会儿读一次临时文件，直到拿到需要的数据。
@@ -105,21 +117,56 @@ public struct AgyStatusProbe: AgyStatusReading {
     }
 }
 
-/// 在后台退出的 agy。新的退出排在上一个后面；wait() 等它们全部做完。
-/// actor：add 和 wait 可能同时从不同的任务调用，actor 保证 last 不会被同时读写。
-actor AgyExits {
+/// 我们启动的 agy：还在运行的（包括还在读数据的），和正在后台退出的。
+/// 后台退出一个接一个排队；wait() 等它们全部做完。stopAll() 在 App 退出前结束所有还开着的。
+/// actor：登记、退出、等待可能同时从不同的任务调用，actor 保证这些记录不会被同时读写。
+actor AgyProcesses {
+    /// 还没结束的 agy 和它的临时文件夹
+    private var running: [ObjectIdentifier: (terminal: PseudoTerminalProcess, folder: URL)] = [:]
+    /// 最后一个后台退出；新的排在它后面
     private var last: Task<Void, Never>?
+    /// false = App 要退出了，不再启动新的 agy
+    private(set) var isOpen = true
 
-    func add(_ work: @escaping @Sendable () async -> Void) {
+    /// 登记刚启动的 agy。App 正在退出时返回 false，调用方要马上结束它。
+    func register(_ terminal: PseudoTerminalProcess, folder: URL) -> Bool {
+        guard isOpen else { return false }
+        running[ObjectIdentifier(terminal)] = (terminal, folder)
+        return true
+    }
+
+    /// 在后台结束 agy，退完再删临时文件夹（agy 退出前还会写日志）。
+    func stopInBackground(_ terminal: PseudoTerminalProcess, folder: URL) {
         let previous = last
         // 新建的 Task 不继承调用方的取消状态：调用方被取消了，退出也照常做完
         last = Task {
             await previous?.value
-            await work()
+            await terminal.stop()
+            try? FileManager.default.removeItem(at: folder)
+            forget(terminal)
         }
     }
 
+    private func forget(_ terminal: PseudoTerminalProcess) {
+        running[ObjectIdentifier(terminal)] = nil
+    }
+
     func wait() async {
+        await last?.value
+    }
+
+    /// App 退出前：不再启动新的 agy，结束所有还开着的（同时进行），等它们全部退完。
+    func stopAll() async {
+        isOpen = false
+        let entries = Array(running.values)
+        await withTaskGroup(of: Void.self) { group in
+            for entry in entries {
+                group.addTask {
+                    await entry.terminal.stop()
+                    try? FileManager.default.removeItem(at: entry.folder)
+                }
+            }
+        }
         await last?.value
     }
 }
@@ -129,6 +176,8 @@ actor AgyExits {
 final class PseudoTerminalProcess: @unchecked Sendable {
     private let process: Process
     private let master: FileHandle
+    /// 正在进行（或已经做完）的结束。stop() 可能被调用两次（读完数据时、App 退出时），只结束一次
+    private let stopping = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
 
     private init(process: Process, master: FileHandle) {
         self.process = process
@@ -184,7 +233,18 @@ final class PseudoTerminalProcess: @unchecked Sendable {
     /// - 要等它正常退出：agy 启动时会带起用户配置的 MCP 服务（子进程），正常退出时会一起关掉，
     ///   直接 SIGKILL 会把它们留下来（2026-11-30 实测：SIGTERM 后约 3.9 秒退出，子进程都关掉了）。
     /// - 只按一次 Ctrl-C（SIGINT）在启动阶段退不掉（实测）。
+    /// 可以调用多次：后来的调用等第一次的结束做完。
     func stop() async {
+        let task = stopping.withLock { task in
+            if let task { return task }
+            let started = Task { await self.terminateAndWait() }
+            task = started
+            return started
+        }
+        await task.value
+    }
+
+    private func terminateAndWait() async {
         if process.isRunning {
             process.terminate()
             for _ in 0..<100 where process.isRunning {

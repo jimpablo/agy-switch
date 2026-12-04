@@ -273,3 +273,42 @@ func cancelledReadStillStopsAgyGently() async throws {
         try await probe.read(includeQuota: true)
     }
 }
+
+/// App 退出前（stopAll）：还在读数据的 agy 也要正常结束（SIGTERM，不是 SIGKILL），临时文件夹删掉；
+/// 之后不再启动新的 agy。不这样做，App 一退出 agy 就没人管了（DESIGN §4.3）。
+@Test(.timeLimit(.minutes(1)))
+func stopAllStopsAgyThatIsStillReading() async throws {
+    let folder = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    // 一直不给状态，模拟还在读；正常退出时记下 "term"
+    let probe = AgyStatusProbe(executable: try fakeAgy(in: folder, """
+        trap 'kill $!; sleep 0.5; echo term > "\(folder.path)/exit"; exit 0' TERM
+        pwd > '\(folder.path)/cwd'
+        sleep 30 &
+        wait
+        """))
+
+    let reading = Task { try await probe.read(includeQuota: true) }
+    // 等假 agy 设好 trap、记下临时文件夹
+    let cwdFile = folder.appendingPathComponent("cwd")
+    while (try? String(contentsOf: cwdFile, encoding: .utf8))?.isEmpty ?? true {
+        try await Task.sleep(for: .milliseconds(50))
+    }
+    let pid = try fakePID(in: folder)
+    let temporary = try String(contentsOf: cwdFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+
+    await probe.stopAll()
+
+    #expect(!isAlive(pid))
+    #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("exit").path))
+    #expect(!FileManager.default.fileExists(atPath: temporary))
+    await #expect(throws: AgyStatusError.exited) {
+        try await reading.value
+    }
+    // App 正在退出：不再启动 agy
+    try FileManager.default.removeItem(at: folder.appendingPathComponent("pid"))
+    await #expect(throws: CancellationError.self) {
+        try await probe.read(includeQuota: false)
+    }
+    #expect((try? fakePID(in: folder)) == nil)
+}
