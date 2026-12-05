@@ -307,6 +307,8 @@ App/AgySwitch/              窗口 App（SwiftUI）
    - 切换时：先关闭 agy 在最近使用的 profile 中打开的登录页，再在目标账号的 profile 中打开链接并切到前台。界面另提供"重新打开"和"复制链接"。
      - 关闭条件：新增标签页的位置和数量与记录一致，标题像 Google 登录页（`Sign in - Google Accounts`、`登录 - Google 账号`，或加载中的 `accounts.google.com/…`）。
      - 无法确认时不关闭，提示用户自行关闭。默认浏览器不是 Chrome、或 CuaDriver.app 未运行时同样不关闭。
+     - 记下标签页、寻找新标签页时，个别窗口读不出来就跳过这个窗口，不整体放弃。记下时就读不出来的窗口，之后也不在里面找：不知道它原来有哪些标签页，它原有的标签页不能被当成新的。连窗口都列不出来时，隔 0.3 秒再试一次。查额度（§4.1）不跳过，读不出来就报错。
+     - 每一步的结果以 notice 级别写入系统日志（subsystem `io.github.jimpablo.AgySwitch`，category `switch`）：记下了几个窗口、跳过几个、多久找到 agy 的登录页、是否关掉、何时打开目标账号的登录页。不记邮箱、授权码、链接和标签页标题。查看：`/usr/bin/log show --last 1h --predicate 'subsystem == "io.github.jimpablo.AgySwitch"'`。
    - 添加时：还不知道是哪个账号，只提供"复制链接"，由用户粘贴到对应的 profile 中打开。
 5. 用户在浏览器中选择账号、点击"允许"，在回调页复制授权码，粘贴回 App。授权码写入 agy 的 stdin 后，输入框立即清空。
 6. 根据退出码和输出判断结果：
@@ -483,6 +485,7 @@ App/AgySwitch/              窗口 App（SwiftUI）
   | 在 B 账号的 profile 中授权，粘贴正确的授权码 | `Logged in as <B>.` | 0 | B |
 
 - CLI 登录后，Antigravity.app 的设置页显示同一个邮箱：两者共用一份登录。
+- 2026-12-04 一次切换后，目标账号的窗口里有两个登录页：用户用过的在前，没动过的在后。2026-12-05 实测没有复现（agy 的登录页开在别的窗口，被认出并关掉）。可能的经过：没读出 Chrome 的标签栏（当时任何一个窗口读失败都会整体放弃），或者 agy 的页面在约 1.5 秒的查找时间之后才出现；于是我们的页面先打开，agy 的页面随后落进刚用过的目标账号窗口。当时没有日志，无法证实，因此加了 §8.1 第 4 步的跳过和系统日志。
 - agy 会话退出后，会在后台启动更新程序 `agy --bg-updater --app_data_dir=antigravity-cli --gemini_dir=.gemini`（父进程为 launchd），约 2 分钟后自己退出（2026-12-05 实测 113 秒）。它把新版本下载到 `~/.local/bin/.new.tar.gz`；下次启动 agy 时，旧程序改名为 `agy.<数字>.old`，换上新版本（同日从 1.5.24 更新到 1.5.25）。冲突检查原来只看进程名，把它误报为"agy 命令行"。
 - 终端中输入的授权码不会出现在 agy 的输出中。
 - 交互模式中的 `/logout` 立即清除凭据，没有二次确认。ACP 的 `logout`（`initialize` 之后发送）返回 `{"result":{}}`，同样立即清除。

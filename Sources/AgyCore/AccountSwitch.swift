@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import os
 
 // 切换账号的流程（DESIGN §8.1）：
 // 0. 等用户点"开始登录"：agy 一启动就会自己打开浏览器（agy 官方的做法，1.5.21 起），所以不自动开始；
@@ -186,6 +187,7 @@ public final class AccountSwitch {
                 return
             }
             self.session = session
+            Logger.switching.notice("agy printed the login link")
             if let loginTabs, let tabsBefore {
                 // agy 自己在最近用过的 profile 里打开了登录页：关掉它，下面改在目标账号的 profile 里打开
                 closedAgyTab = await loginTabs.closeNewLoginTab(since: tabsBefore)
@@ -206,8 +208,10 @@ public final class AccountSwitch {
         guard let target, case .waitingForCode(let url) = step else { return }
         do {
             try await environment.openInChrome(url, target)
+            Logger.switching.notice("Opened the login page in the target profile")
             openError = nil
         } catch {
+            Logger.switching.notice("Could not open the login page in the target profile")
             openError = "打不开 Chrome，请用“复制链接”，粘贴到这个账号的 Chrome 里打开。"
         }
     }

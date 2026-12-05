@@ -55,7 +55,7 @@ private struct FakeLoginTabs: LoginTabClosing {
 
     func snapshot() async -> LoginTabSnapshot? {
         await world.record("snapshot")
-        return LoginTabSnapshot(titles: [:])
+        return LoginTabSnapshot(tabs: TabSnapshot())
     }
 
     func closeNewLoginTab(since snapshot: LoginTabSnapshot) async -> Bool {

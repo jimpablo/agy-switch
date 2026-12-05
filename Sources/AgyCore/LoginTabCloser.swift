@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // 切换账号时，agy 自己在"最近用过的 profile"里打开的登录页（DESIGN §8.1）。
 // agy 打开浏览器是它官方的做法，本工具不拦截；但这个标签页往往不在目标账号的 profile 里，
@@ -9,7 +10,7 @@ import Foundation
 
 /// 启动 agy 之前记下的 Chrome 标签页。
 public struct LoginTabSnapshot: Sendable {
-    let titles: [ChromeWindow: [String]]
+    let tabs: TabSnapshot
 }
 
 /// 关掉 agy 自己打开的登录页。测试时换成假的。
@@ -25,24 +26,61 @@ struct ChromeLoginTabCloser: LoginTabClosing {
     /// 标签页刚出现时标题可能还不是登录页（还在加载）：最多再看几次、间隔多久
     var titleChecks = 10
     var titleInterval: Duration = .milliseconds(300)
+    /// 连窗口都列不出来时，隔多久再试一次
+    var snapshotRetryDelay: Duration = .milliseconds(300)
 
     func snapshot() async -> LoginTabSnapshot? {
-        guard let titles = try? await tabs.titles() else { return nil }
-        return LoginTabSnapshot(titles: titles)
+        let start = ContinuousClock.now
+        for attempt in 1...2 {
+            if attempt > 1 { try? await tabs.sleep(snapshotRetryDelay) }
+            do {
+                let snapshot = try await tabs.snapshot()
+                Logger.switching.notice("""
+                    Recorded Chrome tabs: \(snapshot.titles.count, privacy: .public) windows read, \
+                    \(snapshot.skipped.count, privacy: .public) skipped, \(Self.elapsed(since: start), privacy: .public)
+                    """)
+                return LoginTabSnapshot(tabs: snapshot)
+            } catch {
+                Logger.switching.notice("""
+                    Could not record Chrome tabs (attempt \(attempt, privacy: .public)): \
+                    \(ChromeTabs.describe(error), privacy: .public)
+                    """)
+            }
+        }
+        return nil
     }
 
     func closeNewLoginTab(since snapshot: LoginTabSnapshot) async -> Bool {
+        let start = ContinuousClock.now
         // 找不到（比如默认浏览器不是 Chrome，或者 agy 这次没打开）就什么也不做
-        guard let tab = try? await tabs.findNewTab(since: snapshot.titles) else { return false }
+        guard let tab = try? await tabs.findNewTab(since: snapshot.tabs) else {
+            Logger.switching.notice("agy's login tab not found after \(Self.elapsed(since: start), privacy: .public)")
+            return false
+        }
+        Logger.switching.notice("""
+            Found agy's login tab after \(Self.elapsed(since: start), privacy: .public) \
+            in \(tab.countBefore == 0 ? "a new" : "an existing", privacy: .public) window
+            """)
         for check in 0..<titleChecks {
             if check > 0 { try? await tabs.sleep(titleInterval) }
             switch await tabs.close(tab, matching: Self.looksLikeGoogleSignIn) {
-            case .closed: return true
-            case .notConfirmed: return false
-            case .notMatching: continue   // 页面可能还在加载，标题还不像登录页；或者用户动了标签页
+            case .closed:
+                Logger.switching.notice("Closed agy's login tab after \(Self.elapsed(since: start), privacy: .public)")
+                return true
+            case .notConfirmed:
+                Logger.switching.notice("Pressed Close on agy's login tab but could not confirm it closed")
+                return false
+            case .notMatching:
+                continue   // 页面可能还在加载，标题还不像登录页；或者用户动了标签页
             }
         }
+        Logger.switching.notice("Left the new tab open: it never looked like a Google sign-in page")
         return false
+    }
+
+    /// 写进日志的耗时，例如 "1.234 s"
+    private static func elapsed(since start: ContinuousClock.Instant) -> String {
+        (ContinuousClock.now - start).formatted(.units(allowed: [.seconds], fractionalPart: .show(length: 3)))
     }
 
     /// 关闭前的最后一道保险：标题像 Google 登录页。
@@ -61,6 +99,7 @@ struct ChromeLoginTabCloser: LoginTabClosing {
         return ChromeLoginTabCloser(tabs: ChromeTabs(
             browser: browser, sleep: { try await Task.sleep(for: $0) },
             findPolls: 5, findInterval: .milliseconds(300),
-            closeChecks: 6, closeInterval: .milliseconds(500)))
+            closeChecks: 6, closeInterval: .milliseconds(500),
+            skipsUnreadableWindows: true))
     }
 }

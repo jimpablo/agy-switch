@@ -80,7 +80,7 @@ struct WebQuotaProbe: Sendable {
 
     private func attempt(email: String) async throws -> WebQuotaResult {
         // 1. 打开前记下每个窗口的标签页标题，打开后才能认出哪个是新的
-        let before = try await tabs.titles()
+        let before = try await tabs.snapshot()
 
         // 2. 打开
         try await browser.open(Self.quotaURL, profileEmail: email)
