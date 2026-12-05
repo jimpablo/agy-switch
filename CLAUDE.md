@@ -63,6 +63,7 @@ Releases are DMGs on GitHub Releases (no Homebrew yet, DESIGN §9). The version 
 - Switch flow:
   - `AgyLogin`: keeps `agy acp --login` running and parses its output. Tests use a fake `agy` shell script.
   - `AccountSwitch` (`@MainActor @Observable`): check conflicting apps → start login → submit code → `Dashboard.recordLogin`.
+    - Conflicting apps are Antigravity.app and any process named `agy` (`RunningAgy`), except agy's own `--bg-updater`, which runs for about 2 minutes after an agy session exits.
   - `target: nil` means "add an account": the logged-in email is added automatically.
   - The toolbar + opens `AddAccountSheet`, which offers two methods via a segmented picker. Both query quota once right after adding.
     - Login (default) uses `AccountSwitch(target: nil)`. It switches the login, so the account becomes current and is queried through agy. The user pastes the link into that account's Chrome profile (the email isn't known yet, so the app can't open the profile itself).

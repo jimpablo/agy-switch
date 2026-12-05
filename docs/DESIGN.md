@@ -301,6 +301,7 @@ App/AgySwitch/              窗口 App（SwiftUI）
    - 本工具正在刷新时，提示稍后再试；
    - 不在刷新时立即取得"切换中"的锁，再检查在运行的程序。持有锁期间不会开始新的刷新或确认，它们启动的 agy 也就不会被误报为"agy 命令行"。发现冲突时交还锁；
    - Antigravity.app（bundle ID `com.google.antigravity`）或 `agy` 进程正在运行时，请用户先退出。它们与本工具共用一份登录，继续运行可能沿用甚至写回旧账号。此时只提供"重新检测"和"取消"。
+     - agy 自己的后台更新程序（参数含 `--bg-updater`）不算：它几分钟内自己退出，用户也找不到它（§10.6）。
 3. 切换时先记录 Chrome 的标签页，然后启动 `agy acp --login` 并保持运行。登录链接中的 PKCE challenge 只对生成它的进程有效。
 4. 从输出中取出登录链接。
    - 切换时：先关闭 agy 在最近使用的 profile 中打开的登录页，再在目标账号的 profile 中打开链接并切到前台。界面另提供"重新打开"和"复制链接"。
@@ -482,6 +483,7 @@ App/AgySwitch/              窗口 App（SwiftUI）
   | 在 B 账号的 profile 中授权，粘贴正确的授权码 | `Logged in as <B>.` | 0 | B |
 
 - CLI 登录后，Antigravity.app 的设置页显示同一个邮箱：两者共用一份登录。
+- agy 会话退出后，会在后台启动更新程序 `agy --bg-updater --app_data_dir=antigravity-cli --gemini_dir=.gemini`（父进程为 launchd），约 2 分钟后自己退出（2026-12-05 实测 113 秒）。它把新版本下载到 `~/.local/bin/.new.tar.gz`；下次启动 agy 时，旧程序改名为 `agy.<数字>.old`，换上新版本（同日从 1.5.24 更新到 1.5.25）。冲突检查原来只看进程名，把它误报为"agy 命令行"。
 - 终端中输入的授权码不会出现在 agy 的输出中。
 - 交互模式中的 `/logout` 立即清除凭据，没有二次确认。ACP 的 `logout`（`initialize` 之后发送）返回 `{"result":{}}`，同样立即清除。
 - 未登录时运行 `agy -p`：打印登录链接，等待 60 秒（浏览器回调或粘贴授权码），超时后退出。

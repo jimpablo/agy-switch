@@ -199,6 +199,28 @@ private struct NoFetcher: QuotaFetching {
     #expect(flow.step == .waitingForCode(loginURL))
 }
 
+/// 用户开着的 agy 会话算冲突；agy 自己的后台更新程序不算（它跑一两分钟就退出，用户也找不到它）。
+@Test func backgroundUpdaterIsNotARunningAgy() {
+    // ps -axww -o ucomm=,args= 的格式：进程名补空格到 16 个字符，然后是命令行
+    let updater = "agy              /Users/someone/.local/bin/agy --bg-updater --app_data_dir=antigravity-cli --gemini_dir=.gemini"
+    let others = """
+        launchd          /sbin/launchd
+        Google Chrome He /Applications/Google Chrome.app/Contents/Frameworks/agy
+        agyswitch        /usr/local/bin/agyswitch
+        zsh              -zsh agy
+        """
+    #expect(!RunningAgy.hasUserAgy(inProcessList: others))
+    #expect(!RunningAgy.hasUserAgy(inProcessList: others + "\n" + updater))
+
+    for session in [
+        "agy              agy",
+        "agy              /Users/someone/.local/bin/agy --model fast",
+        "agy              /Users/some one/bin/agy",
+    ] {
+        #expect(RunningAgy.hasUserAgy(inProcessList: [others, updater, session].joined(separator: "\n")))
+    }
+}
+
 /// 正在刷新额度（或已经有一个切换）时不能开始。
 @MainActor
 @Test func busyDashboardBlocksTheSwitch() async throws {

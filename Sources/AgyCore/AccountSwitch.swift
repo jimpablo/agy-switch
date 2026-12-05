@@ -45,8 +45,9 @@ public struct SwitchEnvironment: Sendable {
                 if !NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.antigravity").isEmpty {
                     names.append("Antigravity")
                 }
-                // pgrep -x：进程名正好是 agy 的（终端里开着的 agy 会话）。找到时退出码是 0
-                if let result = try? await runner.run("/usr/bin/pgrep", ["-x", "agy"]), result.exitCode == 0 {
+                if let result = try? await runner.run("/bin/ps", ["-axww", "-o", "ucomm=,args="]),
+                   result.exitCode == 0,
+                   RunningAgy.hasUserAgy(inProcessList: String(decoding: result.stdout, as: UTF8.self)) {
                     names.append("agy 命令行")
                 }
                 return names
@@ -62,6 +63,21 @@ public struct SwitchEnvironment: Sendable {
                 guard result.exitCode == 0 else { throw WebQuotaError.chromeOpenFailed }
             },
             loginTabs: ChromeLoginTabCloser.live(runner: runner))
+    }
+}
+
+/// 切换前检查：有没有用户开着的 agy（终端里的 agy 会话）。
+enum RunningAgy {
+    /// 从 `ps -axww -o ucomm=,args=` 的输出里找进程名正好是 agy 的。纯函数，方便测试。
+    /// agy 的后台更新程序（`agy --bg-updater …`）不算：agy 会话退出后，它会在后台自己跑一两分钟、下载新版本，
+    /// 不是用户能找到、能退出的会话（2026-12-05 实测，DESIGN §10.6）。
+    static func hasUserAgy(inProcessList text: String) -> Bool {
+        text.split(separator: "\n").contains { line in
+            // 一行：进程名（左对齐、补空格到固定宽度），然后是完整的命令行
+            let fields = line.split(separator: " ")
+            guard fields.first == "agy" else { return false }
+            return !fields.dropFirst().contains("--bg-updater")
+        }
     }
 }
 
