@@ -22,12 +22,14 @@ public struct AgyStatusProbe: AgyStatusReading {
     static let settings = #"{"statusLine":{"type":"command","enabled":true,"command":"cat > \"$AGYSWITCH_STATUS_FILE.part\" && mv \"$AGYSWITCH_STATUS_FILE.part\" \"$AGYSWITCH_STATUS_FILE\""}}"#
 
     let executable: String
-    /// 实测约 0.5 秒给出邮箱、约 3.5–4.7 秒给出额度；之后结束 agy 还要约 4 秒
-    var timeout: Duration = .seconds(20)
+    /// 实测：登录很快时约 0.5 秒给出邮箱、约 3.5–4.7 秒给出额度；之后结束 agy 还要约 4 秒。
+    /// 认证可能要 5 秒以上（见 loginGrace），所以总时限留宽一些
+    var timeout: Duration = .seconds(30)
     var interval: Duration = .milliseconds(100)
-    /// 刚启动的约 0.4 秒里，即使已经登录，agent_state 也是 "authenticating"、没有邮箱（实测）。
-    /// 一直这样超过这个时间，才算没登录
-    var loginGrace: Duration = .seconds(5)
+    /// 刚启动时，即使已经登录，agent_state 也是 "authenticating"、没有邮箱。2026-11-30 实测只有约 0.4 秒。
+    /// 但保存的 token 过期了（约 1 小时没用 agy）时，agy 要先联网刷新 token：2026-12-05 实测认证用了 5.1 秒，
+    /// 以前的 5 秒界限会把已登录误报成"agy 没有登录"。一直这样超过这个时间，才算没登录
+    var loginGrace: Duration = .seconds(15)
     var now: @Sendable () -> Date = { Date() }
     /// 启动 agy 之前、切换账号检查冲突之前：结束以前的 AgySwitch 留下的 agy（AgyLeftovers）。
     /// nil = 不做（测试用的假 agy 不该去动电脑上真的进程）

@@ -104,7 +104,7 @@ AgySwitch 面向同时拥有多个 Google AI Ultra 账号的用户，提供两�
 1. 在虚拟终端（`openpty`，160×40）中以交互模式启动 agy，参数为 `--settings <statusLine 配置> --log-file <临时文件夹>/agy.log`。
 2. statusLine 命令把收到的 JSON 写入环境变量 `AGYSWITCH_STATUS_FILE` 指定的文件。先写入 `.part` 文件再改名，避免读到不完整的内容。
 3. 轮询该文件。只确认账号时，取得 `email` 即可（约 0.5 秒）；查询额度时，等待 `quota` 出现（约 4 秒）。
-   - 启动后的前 0.4 秒，即使已经登录，`agent_state` 也是 `authenticating` 且没有邮箱。这个状态持续 5 秒以上，才判定为未登录。
+   - 刚启动时，即使已经登录，`agent_state` 也是 `authenticating` 且没有邮箱：通常约 0.4 秒，保存的 token 过期时要先刷新，约 5 秒。这个状态持续 15 秒以上，才判定为未登录。整次查询最多等 30 秒。
 4. 取得数据后立即返回。agy 在后台通过 SIGTERM 正常退出（1–4 秒），之后删除临时文件夹。
    - 不直接使用 SIGKILL：agy 启动时会带起用户配置的 MCP 服务，只有正常退出才会一并关闭它们。10 秒后仍未退出才发送 SIGKILL。
    - 再次启动 agy，以及切换账号时检查"agy 是否在运行"之前，先等待上一个 agy 退出。
@@ -453,6 +453,7 @@ App/AgySwitch/              窗口 App（SwiftUI）
 - statusLine 命令由 shell 执行，继承 agy 的环境变量。
 - JSON 的变化过程：
   - 约 0.13 秒：`agent_state` 为 `authenticating`，没有邮箱（已登录也是如此）；
+    - 保存的 token 已过期（约 1 小时没用 agy）时，agy 先联网刷新 token，`authenticating` 会持续约 5 秒：2026-12-05 实测，0.2 秒读到 token（已过期），5.1 秒刷新完成并认证。日志依次为 `keyringAuth: loaded token … expired=true`、`token refreshed`、`ChainedAuth: authenticated via keyring`；
   - 约 0.5 秒：`initializing`，有邮箱，`quota` 为 null；
   - 约 3.4–4.7 秒：出现 `quota`，四个编号齐全，`plan_tier` 为空。
 - `quota` 的格式：`{"gemini-weekly": {"remaining_fraction": 0.955, "reset_time": "…", "reset_in_seconds": 601291}, …}`。编号为 `gemini-weekly`、`gemini-5h`、`3p-weekly`、`3p-5h`，可能带 `disabled`。

@@ -110,7 +110,7 @@ open -g -na "Google Chrome" --args --profile-email=<email> \
 - The statusLine command writes its stdin JSON to the file named by `$AGYSWITCH_STATUS_FILE`. The JSON has `email` (after about 0.5 s) and `quota` (after about 4 s).
   - Buckets: `gemini-weekly`, `gemini-5h`, `3p-weekly`, `3p-5h`, each with `remaining_fraction`, `reset_time`, and an optional `disabled`.
   - `reset_time` of `1970-01-01T00:00:00Z` means "no reset time".
-  - For the first ~0.4 s, `agent_state` is `authenticating` with no email even when logged in.
+  - At start, `agent_state` is `authenticating` with no email even when logged in: about 0.4 s, or about 5 s when the saved token has expired and agy refreshes it first. Only after 15 s of this does the probe report "not logged in".
 - Stop agy with SIGTERM and let it exit normally (about 1–4 s). It shuts down the user's MCP child processes; SIGKILL would orphan them.
   - The probe returns as soon as it has the data; agy exits in the background (`AgyProcesses`). The next agy probe, and a switch before it checks running apps, first wait for it (`waitUntilStopped` / `Dashboard.waitForAgyToExit`).
   - agy has no controlling terminal, so it outlives the app if not stopped. Before quitting, `AppDelegate.applicationShouldTerminate` calls `Dashboard.stopAgy()` (stops every running probe agy, even mid-read). After a crash or force quit, `AgyLeftovers` SIGTERMs probe agy processes whose parent is launchd and whose arguments match ours. It runs before every probe and switch check (DESIGN §4.3).
