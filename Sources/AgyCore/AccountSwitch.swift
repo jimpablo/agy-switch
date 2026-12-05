@@ -136,26 +136,25 @@ public final class AccountSwitch {
         closedAgyTab = false
         step = .checking
 
-        // 先看本工具是不是在忙：用 agy 查当前号额度时，pgrep 也会找到这个 agy，
-        // 先查"在运行的程序"会误报成"请先退出 agy 命令行"
-        guard !dashboard.isRefreshing, !dashboard.isSwitching else {
+        // App 不在前台时，点"开始登录"这一下会先触发"回到 App 时确认当前账号"：等它做完（几秒），不算在忙
+        await dashboard.waitForCurrentCheck()
+        guard !closed else { return }
+        // 再看本工具是不是在忙（刷新额度、或者已经有一个切换）。不在忙就马上拿到"切换中"的锁，
+        // 之后不会再开始刷新或确认账号：否则它们启动的 agy 会被下面的检查误报成"请先退出 agy 命令行"
+        guard dashboard.beginSwitch() else {
             step = .busy
             return
         }
+        holdsLock = true
         // 刚查过当前号的额度时，那个 agy 可能还在后台退出（约 4 秒）：等它退完，免得被当成用户开着的 agy
         await dashboard.waitForAgyToExit()
         guard !closed else { return }
         let running = await environment.runningApps()
         guard !closed else { return }
         guard running.isEmpty else {
-            step = .appsRunning(running)
+            finish(.appsRunning(running))   // 交还锁：用户关掉那些程序后再点"重新检测"
             return
         }
-        guard dashboard.beginSwitch() else {
-            step = .busy
-            return
-        }
-        holdsLock = true
         step = .starting
 
         // 切换时：启动 agy 之前记下 Chrome 的标签页，之后才认得出 agy 新开的那个登录页

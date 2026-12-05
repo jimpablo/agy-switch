@@ -111,6 +111,8 @@ public final class Dashboard {
     @ObservationIgnored private var cancelRequested = false
     /// 上次向 agy 确认当前账号的时间（包括刷新当前号时顺带确认的）
     @ObservationIgnored private var lastCurrentCheck: Date?
+    /// 在等这次"确认当前账号"做完的调用方（切换账号）
+    @ObservationIgnored private var currentCheckWaiters: [CheckedContinuation<Void, Never>] = []
 
     public init(data: AppData, fetcher: any QuotaFetching, agy: (any AgyStatusReading)? = nil,
                 environment: DashboardEnvironment = DashboardEnvironment()) {
@@ -157,6 +159,9 @@ public final class Dashboard {
         defer {
             isRefreshing = false
             isCheckingCurrent = false
+            let waiters = currentCheckWaiters
+            currentCheckWaiters = []
+            for waiter in waiters { waiter.resume() }
         }
         do {
             setCurrent(try await agy.read(includeQuota: false).email)
@@ -164,6 +169,14 @@ public final class Dashboard {
         } catch {
             currentCheckError = "没能确认 agy 当前登录的账号：\(QuotaDisplay.message(for: error))"
         }
+    }
+
+    /// 等正在进行的"确认当前账号"做完；没有在确认时马上返回。
+    /// 切换账号用：App 不在前台时，点"开始登录"这一下会先把 App 切到前台、触发确认（recheckCurrentAccount），
+    /// 这不是用户在刷新，不该让切换失败（2026-12-05 实测，DESIGN §8.1）。
+    public func waitForCurrentCheck() async {
+        guard isCheckingCurrent else { return }
+        await withCheckedContinuation { currentCheckWaiters.append($0) }
     }
 
     /// 回到 App 时再确认一次：用户可能刚在终端或 Antigravity.app 里换了号。

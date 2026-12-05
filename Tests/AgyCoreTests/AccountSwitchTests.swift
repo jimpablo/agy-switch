@@ -416,3 +416,97 @@ private struct ExitingAgy: AgyStatusReading {
     #expect(await world.events == ["startLogin"])
     #expect(!flow.closedAgyTab)
 }
+
+/// 读取要等 open() 之后才返回的闸门（模拟 agy 确认账号要几秒），并记下读了几次。
+private actor Gate {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private(set) var reads = 0
+
+    func pass() async {
+        reads += 1
+        guard !isOpen else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        for waiter in waiters { waiter.resume() }
+        waiters = []
+    }
+}
+
+/// 假的本地 agy：确认账号时要等闸门打开。
+private struct GatedAgy: AgyStatusReading {
+    let gate: Gate
+    let email: String
+    func read(includeQuota: Bool) async throws -> AgyStatus {
+        await gate.pass()
+        return AgyStatus(email: email, snapshot: nil)
+    }
+}
+
+@MainActor
+private func makeDashboard(agy: any AgyStatusReading) -> (Dashboard, AppData) {
+    let data = AppData(directory: FileManager.default.temporaryDirectory
+        .appendingPathComponent("AgySwitchTests-\(UUID().uuidString)"))
+    let dashboard = Dashboard(data: data, fetcher: NoFetcher(), agy: agy,
+                              environment: DashboardEnvironment(now: { now }))
+    dashboard.addAccount(email: "alice@example.com")
+    dashboard.addAccount(email: "bob@example.com")
+    return (dashboard, data)
+}
+
+/// App 不在前台时点"开始登录"，这一下会先触发"回到 App 时确认当前账号"。
+/// 切换应该等确认做完再继续，而不是提示"正在刷新额度"（2026-12-05 实测）。
+@MainActor
+@Test func switchWaitsForTheAccountCheck() async throws {
+    let gate = Gate()
+    let (dashboard, data) = makeDashboard(agy: GatedAgy(gate: gate, email: "alice@example.com"))
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let world = FakeWorld()
+    let flow = makeSwitch(to: "bob@example.com", session: FakeSession(.success("bob@example.com")),
+                          world: world, dashboard: dashboard)
+
+    let check = Task { await dashboard.checkCurrentAccount() }
+    while !dashboard.isCheckingCurrent { await Task.yield() }
+    let starting = Task { await flow.start() }
+    for _ in 0..<20 { await Task.yield() }
+    #expect(flow.step == .checking)   // 在等确认，没有报"正在刷新"
+    #expect(await world.loginsStarted == 0)
+
+    await gate.open()
+    await check.value
+    await starting.value
+    #expect(flow.step == .waitingForCode(loginURL))
+    #expect(dashboard.isCurrent("alice@example.com"))
+    await flow.cancel()
+}
+
+/// 切换一开始就拿到"切换中"的锁：检查在运行的程序时，即使用户正好切回 App，
+/// 也不会再启动 agy 确认账号（否则那个 agy 会被误报成"请先退出 agy 命令行"）。
+@MainActor
+@Test func noAccountCheckStartsWhileSwitchChecksApps() async throws {
+    let gate = Gate()
+    await gate.open()
+    let (dashboard, data) = makeDashboard(agy: GatedAgy(gate: gate, email: "alice@example.com"))
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let world = FakeWorld()
+    let session = FakeSession(.success("bob@example.com"))
+    let flow = AccountSwitch(target: "bob@example.com", dashboard: dashboard, environment: SwitchEnvironment(
+        runningApps: {
+            await dashboard.recheckCurrentAccount()   // 用户这时切回了 App
+            return []
+        },
+        startLogin: {
+            await world.startLogin()
+            return session
+        },
+        openInChrome: { url, email in await world.open(url, email) }))
+
+    await flow.start()
+
+    #expect(await gate.reads == 0)
+    #expect(flow.step == .waitingForCode(loginURL))
+    await flow.cancel()
+}
