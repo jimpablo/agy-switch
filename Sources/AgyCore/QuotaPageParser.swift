@@ -101,13 +101,22 @@ public enum QuotaPageParser {
     /// "Your plan:" 后面依次是套餐名和套餐说明。等级由套餐说明判断（实测所有号全部正确）：
     /// - 20x："You are subscribed to the best Google AI plan."
     /// - 5x： "You can upgrade to a higher Google AI Ultra plan to receive the highest rate limits."
+    ///
+    /// 套餐名有两种读法，都要认：
+    /// - 单独一个元素：`Your plan:` → `Google AI Ultra` → 说明（2026-11-30 的样例）；
+    /// - 和标签在同一个元素里：`Your plan: Google AI Ultra` → 说明（2026-12-06 实际读到的）。
+    /// 前缀带冒号，不会误认横幅里的 "Your plan's baseline quota will refresh …"。
     private static func planAndTier(in panel: [PageElement]) -> (plan: String?, tier: Tier?) {
-        guard let label = panel.firstIndex(where: { $0.text == "Your plan:" }),
-              label + 1 < panel.count else {
+        let prefix = "Your plan:"
+        guard let label = panel.firstIndex(where: { $0.text.hasPrefix(prefix) }) else {
             return (nil, nil)
         }
-        let plan = panel[label + 1].text
-        let description = label + 2 < panel.count ? panel[label + 2].text : ""
+        let inline = panel[label].text.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
+        // 同一个元素里有套餐名时，说明紧跟在后面；否则套餐名和说明依次在后面两个元素里
+        let planIndex = inline.isEmpty ? label + 1 : label
+        guard planIndex < panel.count else { return (nil, nil) }
+        let plan = inline.isEmpty ? panel[planIndex].text : inline
+        let description = planIndex + 1 < panel.count ? panel[planIndex + 1].text : ""
 
         guard plan == "Google AI Ultra" else { return (plan, nil) }
         if description.hasPrefix("You are subscribed to the best Google AI plan") {

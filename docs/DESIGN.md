@@ -427,6 +427,10 @@ App/AgySwitch/              窗口 App（SwiftUI）
 - 套餐说明文字可以区分等级：
   - 5x："You can upgrade to a higher Google AI Ultra plan to receive the highest rate limits."
   - 20x："You are subscribed to the best Google AI plan."
+- 套餐名的读法有两种，解析器都认：
+  - 2026-11-30 的样例："Your plan:" 和 "Google AI Ultra" 是两个元素；
+  - 2026-12-06 用 elements 格式实际读到的：合成一个元素 "Your plan: Google AI Ultra"，前面多了标题 "Plan"。
+  - 之前只认第一种，所以网页查询一直识别不出等级（快照里没有 `plan` / `detectedTier`），等级只能靠手动标记，等级不一致的提示也不会出现。修复后实测一个 20x、一个 5x 号都识别正确。
 - 两组额度都用完时，页面顶部有 "Model quota reached" 横幅，带绝对日期的恢复时间，格式随系统区域设置变化。未使用。
 - "选择模型"下拉菜单中的 "View Usage" 是紧凑格式，没有套餐信息和说明文字，无法区分四舍五入的 0% 和真正用完。未使用。
 - 首次访问：没有打开过网页版的账号，第一次打开时设置面板常常不出现（有时会弹出公告，或展开"选择模型"菜单），重新打开一次即正常。实测约七成账号需要重开一次。之后每次都能一次成功。

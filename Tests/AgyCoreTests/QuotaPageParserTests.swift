@@ -77,6 +77,21 @@ private func at(days: Int = 0, hours: Int = 0, minutes: Int = 0) -> ResetTime {
     #expect(claudeWeekly.reset == at(days: 3, hours: 20))
 }
 
+/// 2026-12-06 实际读到的写法：套餐名和 "Your plan:" 在同一个元素里（"Your plan: Google AI Ultra"），
+/// 下一个元素才是套餐说明。样例是早先的写法（两个元素），这里把它们合并成现在的样子。
+@Test(arguments: [("quota-page-in-use", Tier.ultra5x), ("quota-page-20x-rounding", .ultra20x)])
+func planOnTheSameLineAsLabel(fixture: String, tier: Tier) throws {
+    var elements = try loadPageElements(fixture)
+    let label = try #require(elements.firstIndex { $0.text == "Your plan:" })
+    elements[label] = PageElement(role: "AXStaticText", text: "Your plan: \(elements[label + 1].text)")
+    elements.remove(at: label + 1)
+
+    let page = try QuotaPageParser.parse(elements, fetchedAt: fetchedAt)
+
+    #expect(page.plan == "Google AI Ultra")
+    #expect(page.detectedTier == tier)
+}
+
 /// 套餐说明文字认不出时，等级为空（交给用户选择），但不影响额度解析。
 @Test func unknownPlanTextGivesNoTier() throws {
     var elements = try loadPageElements("quota-page-in-use")
