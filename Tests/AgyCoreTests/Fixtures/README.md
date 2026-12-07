@@ -29,6 +29,9 @@ JSON 数组。每一项是网页内容区（AXWebArea）里的一个元素，保
 | `quota-page-20x-rounding.json` | 20x | 20x 的套餐文字；Claude/GPT 周额度显示 `0%` 但说明文字是 "used some"（四舍五入，并未用完）。只有设置面板，没有背景内容 |
 | `quota-page-settings-not-open.json` | 5x | 反例：设置面板没有出现。由 `quota-page-in-use.json` 去掉设置面板那一块得到，即设置面板缺失时读取器拿到的内容。解析器应报"额度面板没有打开"，不能猜测 |
 
+2026-12-06 实际读到的页面把 "Your plan:" 和套餐名合成了一个元素（DESIGN §10.3）。这种写法没有另存样例：
+`QuotaPageParserTests` 把现有样例里的这两个元素合并成一个来测试。
+
 ## 窗口读取样例
 
 `chrome-window-elements.json`：`ChromeWindowState` 的输入，即 `cua-driver call get_window_state`

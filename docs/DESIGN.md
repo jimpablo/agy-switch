@@ -145,20 +145,29 @@ Sources/AgyCore/            核心逻辑（Swift Package，不依赖界面，可
   WebQuotaProbe.swift       网页查询流程（4.1）
   FocusRestorer.swift       查询时把焦点还给用户（4.2）
   AgyStatus.swift           statusLine JSON → 邮箱和额度（纯函数）
-  AgyStatusProbe.swift      本地 agy 查询流程（4.3）
+  AgyStatusProbe.swift      本地 agy 查询流程（4.3）；在后台等 agy 退出（AgyProcesses）
+  AgyLeftovers.swift        结束以前留下的 agy，删除残留的临时文件夹（4.3 第 6 步）
   AgyLogin.swift            运行 `agy acp --login` 并解析输出
   LoginTabCloser.swift      关闭 agy 自行打开的登录页（8.1）
-  AccountSwitch.swift       切换账号和登录添加的流程
+  AccountSwitch.swift       切换账号和登录添加的流程；检查冲突程序（RunningAgy）
   Dashboard.swift           看板的视图模型：账号、快照、当前账号、刷新规则
   QuotaDisplay.swift        显示格式：百分比、倒计时、错误信息、复制用的摘要
   EmailInput.swift          手动输入邮箱的清理和校验
+  Log.swift                 切换流程的系统日志（8.1 第 4 步）
 
 App/AgySwitch/              窗口 App（SwiftUI）
+  AgySwitchApp.swift        App 入口；退出前结束 agy（AppDelegate，4.3 第 5 步）
   DashboardView.swift       看板
   AccountRow.swift          看板中的一行，以及表头
   SwitchSheet.swift         切换账号窗口
   AddAccountSheet.swift     添加账号窗口
   SampleData.swift          预览和 `-sampleData` 启动参数用的示例数据（仅 Debug）
+
+Tests/AgyCoreTests/         单元测试（Swift Testing）；Fixtures/ 是脱敏后的页面样例
+scripts/
+  package.sh                打包 DMG（9.1）
+  export-icon.swift         导出 README 用的图标效果图（9.2）
+  frame-screenshot.swift    给 README 截图加窗口阴影（9.1）
 ```
 
 - App 工程 `App/AgySwitch.xcodeproj` 以本地包的方式依赖 AgyCore，包路径写作 `..`。工程文件是 Xcode 27 的文本格式 `project.xcproj`，可以直接审阅改动。
@@ -357,6 +366,14 @@ App/AgySwitch/              窗口 App（SwiftUI）
 - 通过 GitHub Releases 提供 DMG 安装包，由 `scripts/package.sh` 生成：Release 配置，同时支持 Intel 和 Apple Silicon，用 `diskutil image create from` 打包（`hdiutil create` 已被标为过时）。
 - 未加入 Apple Developer Program，App 只有 ad-hoc 签名，没有经过公证。用户第一次打开时，需要在"系统设置 → 隐私与安全性"中选择"仍要打开"。
 - 版本号取自工程的 `MARKETING_VERSION`。Bundle ID 为 `io.github.jimpablo.AgySwitch`。最低系统版本为 macOS 26（可以编译，但只在 macOS 27.2 上实际运行过）。
+- 版本号遵循 SemVer，1.0 之前为 0.x：修复升补丁号，新功能升次版本号。
+- 发版步骤：
+  1. 同时提高 `MARKETING_VERSION` 和 `CURRENT_PROJECT_VERSION`（构建号，每次加 1），在 9.3 的版本表中加一行，单独提交 `chore: bump version to X.Y.Z`。
+  2. 运行 `scripts/package.sh`，确认 DMG 中 App 的版本号。
+  3. 推送 main，再推送附注标签 `vX.Y.Z`。
+  4. 用 `gh release create` 发布，附上 DMG。说明用中文，按"新增 / 改进 / 修复 / 升级方法 / SHA-256"组织，没有的部分省略。
+  5. 检查发布页的说明不为空，附件的摘要与本地 DMG 一致。
+  - 已发布的 DMG 不替换。发现问题就发一个新版本。
 - App 图标的源文件是 `App/AgySwitch/AppIcon.icon`（Icon Composer 格式），见 9.2。
 - README 截图 `docs/images/screenshot.png` 的做法：
   1. 用演示模式（`-sampleData`）运行 Debug 版。演示数据只包含常见状态，没有真实邮箱。
@@ -376,11 +393,24 @@ App/AgySwitch/              窗口 App（SwiftUI）
 
 ### 9.3 已完成
 
+开发顺序：
+
 1. 数据模型与额度页解析。
 2. 通过 cua-driver 的网页查询。
 3. 看板 App。
 4. 本地 agy 查询、登录与切换账号。
 5. 开源发布准备（0.1.0）。
+
+各版本（日期为北京时间，详细说明见 GitHub Releases）：
+
+| 版本 | 日期 | 内容 |
+|---|---|---|
+| 0.1.0 | 2026-12-01 | 第一个公开版本 |
+| 0.2.0 | 2026-12-01 | 行内复制按钮；进度条定长；没有命令行链接时也能找到 cua-driver |
+| 0.2.1 | 2026-12-02 | 回到 App 时重新确认当前账号（8.3）；当前登录的号不在看板里时不记录 |
+| 0.2.2 | 2026-12-04 | 退出前结束本工具启动的 agy，启动前清理以前留下的（4.3 第 5、6 步） |
+| 0.2.3 | 2026-12-05 | 切换的四项修复：等账号确认完成、认证等待放宽到 15 秒、忽略 agy 的后台更新程序、跳过读不出的 Chrome 窗口并写系统日志（8.1） |
+| 0.2.4 | 2026-12-06 | 套餐名与 "Your plan:" 在同一元素时也能识别等级（10.3） |
 
 ### 9.4 计划
 
@@ -395,7 +425,7 @@ App/AgySwitch/              窗口 App（SwiftUI）
 
 ## 10. 实测记录
 
-开发过程中验证过的外部行为。测试环境：macOS 27、Chrome 158、cua-driver 0.69.0、agy 1.5.20 和 1.5.21、Antigravity.app 2.36.0。
+开发过程中验证过的外部行为。测试环境：macOS 27、Chrome 158、cua-driver 0.69.0、agy 1.5.20–1.5.25、Antigravity.app 2.36.0。
 
 ### 10.1 Chrome 与 `--profile-email`
 

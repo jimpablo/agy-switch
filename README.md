@@ -67,6 +67,8 @@ xattr -dr com.apple.quarantine /Applications/AgySwitch.app
 
 数据保存在 `~/Library/Application Support/AgySwitch/`。卸载时删除 App 和这个文件夹即可，不影响 agy 的登录。
 
+升级时先退出 AgySwitch，再用新版本替换"应用程序"里的旧版，账号和额度数据都会保留。新下载的版本第一次打开时，同样需要点"仍要打开"。
+
 ## 使用
 
 1. 点工具栏的 +（⌘N）添加账号。有两种方式：登录添加，会同时切换到这个账号；或者直接输入邮箱。
@@ -81,8 +83,21 @@ xattr -dr com.apple.quarantine /Applications/AgySwitch.app
 **提示"页面上的账号不是这个邮箱"**
 Chrome 里没有登录这个邮箱的 profile，于是用了最近使用的那个。先为这个账号建一个 profile 并登录。
 
+**提示"没有找到 agy 命令行"**
+AgySwitch 只在 `~/.local/bin`、`/opt/homebrew/bin` 和 `/usr/local/bin` 里找 agy。装在别处时，在其中一个位置建一个指向它的链接（`ln -s`）。
+
+**为什么打开或切回 App 时会启动 agy？**
+为了确认 agy 当前登录的是哪个账号。AgySwitch 在后台启动 agy，读到邮箱（约 1 秒）就让它退出。不发消息，不消耗额度，也不留下会话记录。agy 启动时会带起你配置的 MCP 服务，它们随 agy 一起退出。
+
 **为什么不同时查询多个账号？**
 一台电脑同时访问多个账号，最像在批量操作。逐个查询更稳妥。
+
+**切换账号出了问题**
+请在 Issues 里描述经过，并附上出问题前后的系统日志。日志只记录切换的步骤，不含邮箱、授权码和链接：
+
+```sh
+/usr/bin/log show --last 1h --predicate 'subsystem == "io.github.jimpablo.AgySwitch"'
+```
 
 ## 从源码构建
 
