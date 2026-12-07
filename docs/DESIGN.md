@@ -414,8 +414,8 @@ scripts/
   - 已发布的 DMG 不替换。发现问题就发一个新版本。
 - App 图标的源文件是 `App/AgySwitch/AppIcon.icon`（Icon Composer 格式），见 9.2。
 - README 截图 `docs/images/screenshot.png` 的做法：
-  1. 用演示模式（`-sampleData`）运行 Debug 版。演示数据只包含常见状态，没有真实邮箱。
-  2. 把窗口调到最小尺寸（1200×412），并切到前台，这样标题栏的按钮才是彩色的。
+  1. 用演示模式运行 Debug 版：`open -n <Debug 版 AgySwitch.app> --args -sampleData`。演示数据只包含常见状态，没有真实邮箱。用 `open` 启动的 App 一开始就在前台，直接运行 App 里的可执行文件则不会，cua-driver 的 `bring_to_front` 也没能把它切到前台（2026-12-07）。
+  2. 把窗口调到最小尺寸（1200×412），并确认它在前台，这样标题栏的按钮才是彩色的。
   3. 用 cua-driver 的 `get_window_state`（`screenshot_out_file`）截取窗口。
   4. 用 `swift scripts/frame-screenshot.swift <截图> docs/images/screenshot.png` 裁掉底部空白（保留圆角）并加上窗口阴影。
 
