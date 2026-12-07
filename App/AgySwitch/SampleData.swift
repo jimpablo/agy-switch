@@ -3,7 +3,8 @@ import AgyCore
 import Foundation
 
 /// 演示数据：给 Xcode 预览和演示模式（-sampleData）用，只在 Debug 版本里有。
-/// README 的截图也用它，所以只放常见的状态：当前账号、额度充足、快用完、已用完。
+/// README 的截图也用它，所以只放常见的状态：当前账号、额度充足、快用完、已用完，
+/// 以及周额度的几种节奏：富余、正常、超支一点（黄）、超支较多（橙）。
 /// 写进一个临时文件夹，不碰真实数据；查询一律失败，不会打开 Chrome。
 enum SampleData {
     static func dashboard(now: Date = Date()) -> Dashboard {
@@ -20,7 +21,7 @@ enum SampleData {
             snapshot("alice@example.com", fetchedMinutesAgo: 5, tier: .ultra20x, source: .agyCLI, now: now,
                      gemini: (window(.weekly, 0.82, resetIn: 3 * day + 4 * hour, now: now),
                               window(.fiveHour, 1.0, now: now)),
-                     claude: (window(.weekly, 0.56, resetIn: 2 * day + 7 * hour, now: now),
+                     claude: (window(.weekly, 0.36, resetIn: 2 * day + 7 * hour, now: now),
                               window(.fiveHour, 0.15, resetIn: 2 * hour + 13 * 60, now: now))),
             snapshot("bob@example.com", fetchedMinutesAgo: 42, tier: .ultra5x, now: now,
                      gemini: (window(.weekly, 0.004, resetIn: 1 * day + 2 * hour, now: now),
@@ -30,7 +31,8 @@ enum SampleData {
             snapshot("carol@example.com", fetchedMinutesAgo: 2 * 60 + 10, tier: .ultra5x, now: now,
                      gemini: (window(.weekly, 0.64, resetIn: 4 * day + 9 * hour, now: now),
                               window(.fiveHour, 0.88, resetIn: 3 * hour + 20 * 60, now: now)),
-                     claude: (window(.weekly, 0.37, resetIn: 3 * day + 2 * hour, now: now),
+                     // 才过了两天，周额度就只剩 55%：超支，黄色
+                     claude: (window(.weekly, 0.55, resetIn: 5 * day + 2 * hour, now: now),
                               window(.fiveHour, 0.72, resetIn: 1 * hour + 45 * 60, now: now))),
             snapshot("dave@example.com", fetchedMinutesAgo: 16 * 60, tier: .ultra20x, now: now,
                      gemini: (window(.weekly, 1.0, now: now), window(.fiveHour, 1.0, now: now)),

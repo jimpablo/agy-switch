@@ -26,14 +26,22 @@ enum DashboardLayout {
 }
 
 /// 看板最上面的表头：列名只写一次，不在每一行重复，行可以更矮。
+/// 每一列下面是所有号的汇总（富余、超支、用完的各有几个），表头固定在上面，不用滚动就能看到整体情况。
 struct DashboardHeader: View {
+    let dashboard: Dashboard
+    /// 现在的时间：节奏线跟着时间走，汇总也跟着变
+    let now: Date
+
     var body: some View {
-        HStack(spacing: DashboardLayout.spacing) {
+        let snapshots = dashboard.accounts.accounts.map { dashboard.snapshots.latest(for: $0.email) }
+        // 第一行文字对齐：列名在同一条线上，汇总在列名下面
+        HStack(alignment: .firstTextBaseline, spacing: DashboardLayout.spacing) {
             Color.clear.frame(width: DashboardLayout.handleWidth, height: 1)
             Text("账号")
                 .frame(width: DashboardLayout.accountWidth, alignment: .leading)
             ForEach(QuotaDisplay.columns) { column in
-                Text(column.label)
+                HeaderColumn(column: column,
+                             summary: QuotaDisplay.columnSummary(of: column, snapshots: snapshots, now: now))
                     .frame(minWidth: DashboardLayout.quotaMinWidth, maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 0) {
@@ -46,6 +54,104 @@ struct DashboardHeader: View {
         .font(.subheadline.weight(.medium))
         .foregroundStyle(.secondary)
         .padding(.vertical, 4)
+    }
+}
+
+/// 表头的一列：列名和下面的汇总。点一下弹出说明，周额度那两列顺便当图例，讲清楚竖线和颜色。
+/// 用点击不用鼠标停留的提示：提示要等一会儿才出来（用户反馈）
+struct HeaderColumn: View {
+    let column: QuotaDisplay.Column
+    let summary: QuotaDisplay.ColumnSummary
+    @State private var showsLegend = false
+
+    var body: some View {
+        // 用无边框的按钮而不是点击手势：外观不变，但旁白（VoiceOver）和键盘也能"按下"它
+        Button {
+            showsLegend.toggle()
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(column.label)
+                ColumnSummaryLabel(summary: summary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)   // 鼠标变成手形：这里能点
+        .popover(isPresented: $showsLegend, arrowEdge: .bottom) {
+            DetailPopover(title: column.label, lines: legend)
+        }
+    }
+
+    private var legend: [String] {
+        switch column.kind {
+        case .weekly:
+            [
+                "进度条上的竖线：按 7 天平均分配，现在应该剩多少。进度条超过竖线是富余，没到竖线是用快了（超支），差的那一段用浅色标出。",
+                "绿色：正常或富余；黄色：超支半天以上；橙色：超支一天半以上，或者接下来每天能用的不到平均速度的一半；红色：已用完。",
+                "现在：富余 \(summary.ahead) 个号，超支 \(summary.over) 个，用完 \(summary.exhausted) 个。",
+                "点额度格子可以看这个号的详情。",
+            ]
+        case .fiveHour:
+            [
+                "现在有 \(summary.exhausted) 个号的 5 小时额度用完了，在等恢复。",
+                "点额度格子可以看这个号的详情。",
+            ]
+        }
+    }
+}
+
+/// 点开后弹出的说明：标题加几行文字。弹出框只在点开时才有，文字可以选中复制
+struct DetailPopover: View {
+    let title: String
+    let lines: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.headline)
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(line)
+                    .fixedSize(horizontal: false, vertical: true)   // 长句子换行，不截断
+            }
+        }
+        // 弹出框会继承表头的小号灰字，这里改回正文的样子
+        .font(.body)
+        .foregroundStyle(.primary)
+        .textSelection(.enabled)
+        .padding(14)
+        .frame(width: 320, alignment: .leading)
+    }
+}
+
+/// 表头列名下面的汇总：图标和格子里的一样，后面是号的个数。没有可说的就留空（占着位置，表头高度不跳）。
+/// 只写图标和数字：四列挤在一起，写成"富余 8 超支 3"放不下；具体说明在鼠标停留的提示里
+struct ColumnSummaryLabel: View {
+    let summary: QuotaDisplay.ColumnSummary
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if summary.isEmpty {
+                Text(" ")
+            }
+            if summary.ahead > 0 {
+                item(PaceLabel.icon(.ahead), color: PaceLabel.color(.ahead), count: summary.ahead)
+            }
+            if summary.over > 0 {
+                let worst: QuotaPace.Level = summary.farOver > 0 ? .farOver : .over
+                item(PaceLabel.icon(worst), color: PaceLabel.color(worst), count: summary.over)
+            }
+            if summary.exhausted > 0 {
+                item("xmark.circle.fill", color: .red, count: summary.exhausted)
+            }
+        }
+        .font(.caption)
+        .monospacedDigit()
+    }
+
+    private func item(_ icon: String, color: Color, count: Int) -> some View {
+        HStack(spacing: 2) {
+            Image(systemName: icon).foregroundStyle(color)
+            Text("\(count)")
+        }
     }
 }
 
@@ -88,7 +194,9 @@ struct AccountRow: View {
                 accountInfo
                     .frame(width: DashboardLayout.accountWidth, alignment: .leading)
                 ForEach(QuotaDisplay.columns) { column in
-                    QuotaCell(window: column.window(in: snapshot), blocked: column.isBlocked(in: snapshot), now: now)
+                    QuotaCell(title: column.label, window: column.window(in: snapshot),
+                              blocked: column.isBlocked(in: snapshot),
+                              pace: column.pace(in: snapshot, now: now), now: now)
                         .frame(minWidth: DashboardLayout.quotaMinWidth, maxWidth: .infinity, alignment: .leading)
                 }
                 trailing
@@ -398,19 +506,45 @@ struct TierBadge: View {
     }
 }
 
-/// 一条额度：进度条，下面是剩余和恢复倒计时。列名在表头里，这里不重复。
+/// 一条额度：进度条，下面是剩余和恢复倒计时，再下面是周额度的使用节奏。列名在表头里，这里不重复。
+/// 点一下弹出详情（具体的恢复时刻、节奏说明）。不用鼠标停留的提示：提示要等一会儿才出来（用户反馈）
 struct QuotaCell: View {
+    /// 列名，弹出的详情里当标题
+    let title: String
     /// nil：还没查过，或者页面上没有这一条
     let window: QuotaWindow?
     /// 同组另一条额度用完了：数字照常显示，整格变灰
     let blocked: Bool
+    /// 周额度的使用节奏；5 小时额度、满额还没开始的周额度为 nil
+    let pace: QuotaPace?
     let now: Date
+    @State private var showsDetail = false
 
     var body: some View {
+        if let window {
+            // 无边框的按钮：外观不变，旁白（VoiceOver）和键盘也能"按下"它
+            Button {
+                showsDetail.toggle()
+            } label: {
+                content.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .pointerStyle(.link)   // 鼠标变成手形：这里能点
+            .popover(isPresented: $showsDetail, arrowEdge: .bottom) {
+                DetailPopover(title: title,
+                              lines: QuotaDisplay.details(of: window, blocked: blocked, pace: pace, now: now))
+            }
+        } else {
+            content   // 还没查过：没有详情可看
+        }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let window {
-                let remaining = QuotaDisplay.remaining(window, blocked: blocked)
-                QuotaBar(fraction: remaining.bar, color: Self.barColor(remaining.style))
+                let remaining = QuotaDisplay.remaining(window, blocked: blocked, pace: pace)
+                QuotaBar(fraction: remaining.bar, color: Self.barColor(remaining.style),
+                         marker: pace?.expected, showsDeficit: !blocked)
                     .frame(maxWidth: DashboardLayout.quotaBarMaxWidth)
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(remaining.label)
@@ -428,7 +562,6 @@ struct QuotaCell: View {
                         }
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                        .help(Self.resetHelp(reset))
                     }
                 }
             } else {
@@ -436,51 +569,119 @@ struct QuotaCell: View {
                     .frame(maxWidth: DashboardLayout.quotaBarMaxWidth)
                 Text("—").foregroundStyle(.secondary)
             }
+            // 第三行：节奏。没有节奏的格子（5 小时额度等）也占着这一行，
+            // 四个格子一样高，进度条才在同一条线上
+            if let pace {
+                PaceLabel(pace: pace, dimmed: blocked)
+            } else {
+                Text(" ").font(.callout).hidden()
+            }
         }
     }
 
     private static func barColor(_ style: QuotaDisplay.Style) -> Color {
         switch style {
         case .normal: .green
+        case .tight: .yellow
         case .low: .orange
         case .exhausted: .red
         case .dimmed: .gray
         }
     }
 
+    /// 文字的颜色。黄色的字在浅色背景上看不清，超支一点时文字保持正常颜色，由进度条和节奏图标显示黄色
     private static func textColor(_ style: QuotaDisplay.Style) -> Color {
         switch style {
-        case .normal: .primary
+        case .normal, .tight: .primary
         case .low: .orange
         case .exhausted: .red
         case .dimmed: .secondary
         }
     }
+}
 
-    /// 鼠标停在倒计时上时显示恢复时刻。网页上只有"几天几小时后"，所以是大概的时间
-    private static func resetHelp(_ reset: ResetTime) -> String {
-        let time = reset.date.formatted(date: .abbreviated, time: .shortened)
-        return reset.precision == .approximate ? "大约 \(time) 恢复" : "\(time) 恢复"
+/// 周额度的节奏："富余 2.6 天"、"节奏正常"、"超支 1.9 天"。
+/// 颜色只在图标上，文字用普通的次要颜色：富余绿色（可以多用）、超支黄色或橙色（要省着用）、正常灰色（不用管）。
+/// 这样扫一眼，有颜色的就是要留意的号
+struct PaceLabel: View {
+    let pace: QuotaPace
+    /// 同组另一条额度用完了：图标也变灰，和整格一致
+    let dimmed: Bool
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: Self.icon(pace.level))
+                .foregroundStyle(dimmed ? .secondary : Self.color(pace.level))
+            Text(pace.text)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
+        .font(.callout)
+    }
+
+    /// 箭头朝上：进度条超过了竖线；朝下：没到竖线
+    static func icon(_ level: QuotaPace.Level) -> String {
+        switch level {
+        case .ahead: "arrow.up.circle.fill"
+        case .onTrack: "checkmark.circle"
+        case .over, .farOver: "arrow.down.circle.fill"
+        }
+    }
+
+    static func color(_ level: QuotaPace.Level) -> Color {
+        switch level {
+        case .ahead: .green
+        case .onTrack: .secondary
+        case .over: .yellow
+        case .farOver: .orange
+        }
     }
 }
 
 /// 细长的进度条。fraction 为 nil 时只画灰色底。数值变化时平滑过渡。
+/// 周额度多画一条竖线（marker）：按平均速度现在应该剩多少。剩余没到竖线时，差的那一段用浅色标出来，就是多用的量
 struct QuotaBar: View {
     let fraction: Double?
     let color: Color
+    /// 节奏线的位置 0...1；nil = 不画
+    var marker: Double? = nil
+    /// 画出没到节奏线的那一段。整格变灰时不画，免得一片灰里分不清
+    var showsDeficit = true
 
     var body: some View {
         GeometryReader { geometry in
+            let width = geometry.size.width
             ZStack(alignment: .leading) {
                 Capsule().fill(.quaternary)
+                if let fraction, let marker, showsDeficit, marker > fraction {
+                    // 从头画到竖线，进度条盖在上面，露出来的就是"差的那一段"
+                    Capsule()
+                        .fill(color.opacity(0.3))
+                        .frame(width: width * Self.clamped(marker))
+                }
                 if let fraction {
                     Capsule()
                         .fill(color)
-                        .frame(width: geometry.size.width * min(max(fraction, 0), 1))
+                        .frame(width: width * Self.clamped(fraction))
+                }
+            }
+            // 竖线比进度条高，上下各伸出一点。overlay 不受进度条 6pt 高度的限制
+            .overlay(alignment: .leading) {
+                if let marker {
+                    Capsule()
+                        .fill(Color.primary.opacity(0.75))
+                        .frame(width: 2, height: 12)
+                        // 两头不超出进度条
+                        .offset(x: min(max(width * Self.clamped(marker) - 1, 0), width - 2))
                 }
             }
         }
         .frame(height: 6)
         .animation(.smooth(duration: 0.5), value: fraction)
+        .animation(.smooth(duration: 0.5), value: marker)
+    }
+
+    private static func clamped(_ value: Double) -> Double {
+        min(max(value, 0), 1)
     }
 }

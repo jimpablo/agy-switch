@@ -60,7 +60,8 @@ Releases are DMGs on GitHub Releases (no Homebrew yet, DESIGN §9). The version 
   - The user can reorder accounts by dragging or via the context menu (`Dashboard.moveAccounts`). The order is saved in `accounts.json`.
   - Refresh and switch are mutually exclusive (`beginSwitch` / `endSwitch`), because the quota probe identifies its tab as "the new tab".
 - `EmailInput`: cleans a manually typed email (full-width `＠` / `。` from the Pinyin input method, whitespace, case) and checks its format. Users often type with a Chinese input method enabled.
-- `QuotaDisplay`: pure display formatting (remaining text, the 4 columns in the official agy order `Gemini weekly`, `Gemini 5h`, `Claude/GPT weekly`, `Claude/GPT 5h`, tier, countdown, age, error messages, the copyable row `summary`). No automatic sorting (user decision): accounts are shown in the user's own order.
+- `QuotaDisplay`: pure display formatting (remaining text, the 4 columns in the official agy order `Gemini weekly`, `Gemini 5h`, `Claude/GPT weekly`, `Claude/GPT 5h`, tier, countdown, age, error messages, the copyable row `summary`, the header's per-column counts `columnSummary`, the click-to-open cell `details`). No automatic sorting (user decision): accounts are shown in the user's own order.
+- `QuotaPace`: weekly usage pace (DESIGN §7.2.1). Compares the remaining with an even 7-day spend (`time to reset / 7 days`, measured against now) and grades it ahead / on track / over / far over. For weekly windows with a pace, the grade picks the color instead of the "below 20%" rule. The bar draws the even-pace marker; the cell's third line shows "富余 / 节奏正常 / 超支 N 天".
 - Switch flow:
   - `AgyLogin`: keeps `agy acp --login` running and parses its output. Tests use a fake `agy` shell script.
   - `AccountSwitch` (`@MainActor @Observable`): check conflicting apps → start login → submit code → `Dashboard.recordLogin`.
@@ -80,6 +81,7 @@ Releases are DMGs on GitHub Releases (no Homebrew yet, DESIGN §9). The version 
     - Do not use a `LazyVStack` with a pinned header: it scrolled even worse in testing.
     - Keep `.textSelection` on the email and error notices only. Hundreds of selectable texts make scrolling stutter.
   - Header and rows share column widths via `DashboardLayout`.
+  - Clicking a quota cell or a column title opens a popover (`DetailPopover`): cell details, or the column's legend. They are plain-style `Button`s, not tap gestures, so VoiceOver and cua-driver can press them. No hover tooltips there: the user found them too slow.
   - Reordering is drag-and-drop from the row's handle (`.draggable` / `.dropDestination`). `SampleData` (Debug only) serves previews and the `-sampleData` launch argument: fake data, no Chrome, no agy. It also feeds the README screenshot (DESIGN §9.1, `scripts/frame-screenshot.swift`), so it shows only common states.
 
 ### Quota sources

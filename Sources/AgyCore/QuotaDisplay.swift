@@ -7,7 +7,9 @@ public enum QuotaDisplay {
     /// 一条额度的显示样式，界面据此选颜色。
     public enum Style: Sendable, Equatable {
         case normal
-        /// 剩余不到 20%：橙色（只是颜色，不弹提醒）
+        /// 周额度超支（QuotaPace.Level.over）：黄色
+        case tight
+        /// 剩余不到 20%，或者周额度超支较多（QuotaPace.Level.farOver）：橙色（只是颜色，不弹提醒）
         case low
         /// 已用完：红色
         case exhausted
@@ -35,7 +37,9 @@ public enum QuotaDisplay {
     /// 不再用 ">99%" / "<1%"。"已经用过一点"由旁边的恢复倒计时体现。本地 agy 给的是精确小数，同样四舍五入，两种来源一致。
     ///
     /// `blocked`：同组另一条额度用完了（见 `Column.isBlocked`）。数字照常显示，只是变灰。
-    public static func remaining(_ window: QuotaWindow, blocked: Bool = false) -> Remaining {
+    /// `pace`：周额度的使用节奏。有节奏时按节奏选颜色，不再看"不到 20%"：
+    /// 还剩 15% 但明天就恢复，按平均速度够用，是绿色；还剩 60% 但才过了半天，已经用快了，是橙色。
+    public static func remaining(_ window: QuotaWindow, blocked: Bool = false, pace: QuotaPace? = nil) -> Remaining {
         switch window.status {
         case .exhausted:
             return Remaining(text: "已用完", style: .exhausted, bar: 0, isPercent: false)
@@ -51,7 +55,17 @@ public enum QuotaDisplay {
             guard let fraction = window.remainingFraction else {
                 return Remaining(text: "—", style: .normal, bar: nil, isPercent: false)
             }
-            let style: Style = blocked ? .dimmed : fraction < lowThreshold ? .low : .normal
+            let style: Style = if blocked {
+                .dimmed
+            } else if let pace {
+                switch pace.level {
+                case .ahead, .onTrack: .normal
+                case .over: .tight
+                case .farOver: .low
+                }
+            } else {
+                fraction < lowThreshold ? .low : .normal
+            }
             return Remaining(text: percent(fraction), style: style, bar: fraction, isPercent: true)
         }
     }
@@ -139,6 +153,79 @@ public enum QuotaDisplay {
             }
             return windows.contains { $0.kind != kind && $0.status == .exhausted }
         }
+
+        /// 这一列的使用节奏：只有周额度有（见 `QuotaPace.weekly`）
+        public func pace(in snapshot: QuotaSnapshot?, now: Date) -> QuotaPace? {
+            window(in: snapshot).flatMap { QuotaPace.weekly($0, now: now) }
+        }
+    }
+
+    // MARK: - 点开格子看详情
+
+    /// 点一下额度格子时弹出的详情，一行一句：剩余、具体的恢复时刻、为什么变灰、节奏说明。
+    /// 鼠标停留的提示要等一会儿才出来，用户想点一下就看到（2026-12-07）。
+    public static func details(of window: QuotaWindow, blocked: Bool, pace: QuotaPace?, now: Date) -> [String] {
+        var lines = [remaining(window, blocked: blocked, pace: pace).label]
+        if let reset = window.reset {
+            let time = reset.date.formatted(date: .abbreviated, time: .shortened)
+            if reset.date > now {
+                let about = reset.precision == .approximate ? "大约 " : ""
+                lines.append("\(about)\(time) 恢复，还有 \(countdown(to: reset.date, now: now))")
+            } else {
+                lines.append("恢复时间（\(time)）已过，可能已经恢复，刷新后再看")
+            }
+        }
+        if blocked {
+            lines.append("同组的另一条额度用完了，要等它恢复才能接着用")
+        }
+        if let pace {
+            lines += pace.help.split(separator: "\n").map(String.init)
+        }
+        return lines
+    }
+
+    // MARK: - 表头的汇总
+
+    /// 表头上每一列下面的汇总：所有号里，这一列富余、超支、用完的各有几个。
+    /// 二十几个号一屏看不完，表头固定在上面，不用滚动就知道整体情况。
+    public struct ColumnSummary: Sendable, Equatable {
+        /// 周额度富余的号
+        public var ahead = 0
+        /// 周额度超支的号（超支和超支较多都算）
+        public var over = 0
+        /// 其中超支较多的号：有的话表头的超支图标用橙色，没有就用黄色，和格子里最严重的一致
+        public var farOver = 0
+        /// 用完了、还没到恢复时间的号
+        public var exhausted = 0
+
+        public init(ahead: Int = 0, over: Int = 0, farOver: Int = 0, exhausted: Int = 0) {
+            self.ahead = ahead
+            self.over = over
+            self.farOver = farOver
+            self.exhausted = exhausted
+        }
+
+        public var isEmpty: Bool { ahead == 0 && over == 0 && exhausted == 0 }
+    }
+
+    /// 汇总一列。快照为 nil 的号（还没查过）不计。
+    /// 用完的号过了恢复时间就不算了：多半已经恢复，只是还没重新查。
+    public static func columnSummary(of column: Column, snapshots: [QuotaSnapshot?], now: Date) -> ColumnSummary {
+        var summary = ColumnSummary()
+        for snapshot in snapshots {
+            guard let window = column.window(in: snapshot) else { continue }
+            if window.status == .exhausted {
+                if window.reset.map({ $0.date > now }) ?? true { summary.exhausted += 1 }
+                continue
+            }
+            switch column.pace(in: snapshot, now: now)?.level {
+            case .ahead: summary.ahead += 1
+            case .over: summary.over += 1
+            case .farOver: summary.over += 1; summary.farOver += 1
+            case .onTrack, nil: break
+            }
+        }
+        return summary
     }
 
     /// 4 条额度，顺序和官方 agy 一致：每组先 weekly 再 5h。
@@ -154,7 +241,7 @@ public enum QuotaDisplay {
     /// 一个号的额度摘要（右键菜单"复制额度"）。例如：
     ///
     ///     alice@example.com · 20x
-    ///     Gemini weekly 剩余 82%，3d3h 后恢复
+    ///     Gemini weekly 剩余 82%，3d3h 后恢复，富余 2.6 天
     ///     Gemini 5h 剩余 100%
     ///     …
     ///     查询于 2026年12月1日 17:38（网页）
@@ -173,6 +260,9 @@ public enum QuotaDisplay {
             var line = column.label + " " + remaining.label
             if let reset = window.reset {
                 line += "，\(countdown(to: reset.date, now: now)) 后恢复"
+            }
+            if let pace = QuotaPace.weekly(window, now: now) {
+                line += "，\(pace.text)"
             }
             lines.append(line)
         }

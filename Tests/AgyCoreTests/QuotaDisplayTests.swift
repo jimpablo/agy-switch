@@ -62,6 +62,65 @@ func showsRemaining(status: QuotaWindow.Status, fraction: Double?, usedSome: Boo
     #expect(QuotaDisplay.remaining(window(.exhausted, 0.0, usedSome: true), blocked: true).style == .exhausted)
 }
 
+// MARK: - 周额度的节奏决定颜色
+
+private func paced(_ fraction: Double, daysLeft: Double) -> (QuotaWindow, QuotaPace?) {
+    let window = QuotaWindow(kind: .weekly, remainingFraction: fraction, status: .available, detail: nil,
+                             reset: ResetTime(date: now.addingTimeInterval(daysLeft * 86_400), precision: .exact))
+    return (window, QuotaPace.weekly(window, now: now))
+}
+
+/// 有节奏时按节奏选颜色，不看"不到 20%"：富余和正常是正常颜色，超支黄色，超支较多橙色。
+@Test func paceDecidesTheStyle() {
+    let cases: [(Double, Double, QuotaDisplay.Style)] = [
+        (0.15, 0.5, .normal),   // 只剩 15%，但半天后就恢复：够用
+        (0.50, 3.5, .normal),
+        (0.55, 5.0, .tight),
+        (0.60, 6.5, .low),      // 还剩 60%，但才过了半天
+    ]
+    for (fraction, daysLeft, style) in cases {
+        let (window, pace) = paced(fraction, daysLeft: daysLeft)
+        #expect(QuotaDisplay.remaining(window, pace: pace).style == style)
+    }
+    // 同组另一条用完了：还是灰色
+    let (window, pace) = paced(0.60, daysLeft: 6.5)
+    #expect(QuotaDisplay.remaining(window, blocked: true, pace: pace).style == .dimmed)
+}
+
+/// 表头汇总：富余、超支（其中较多）、用完的号各有几个。没查过的、用完但已过恢复时间的不算。
+@Test func summarizesAColumnAcrossAccounts() {
+    func snapshot(_ weekly: QuotaWindow) -> QuotaSnapshot {
+        QuotaSnapshot(email: "alice@example.com", fetchedAt: now, source: .web, plan: nil, groups: [
+            QuotaGroup(name: "Gemini Models", windows: [
+                weekly,
+                QuotaWindow(kind: .fiveHour, remainingFraction: 1, status: .available, detail: nil, reset: nil),
+            ]),
+        ])
+    }
+    func exhausted(resetIn: TimeInterval) -> QuotaWindow {
+        QuotaWindow(kind: .weekly, remainingFraction: 0, status: .exhausted, detail: nil,
+                    reset: ResetTime(date: now.addingTimeInterval(resetIn), precision: .approximate))
+    }
+    let snapshots: [QuotaSnapshot?] = [
+        snapshot(paced(0.82, daysLeft: 3.2).0),   // 富余
+        snapshot(paced(0.50, daysLeft: 3.5).0),   // 正常
+        snapshot(paced(0.55, daysLeft: 5.0).0),   // 超支
+        snapshot(paced(0.60, daysLeft: 6.5).0),   // 超支较多
+        snapshot(exhausted(resetIn: 86_400)),     // 用完
+        snapshot(exhausted(resetIn: -60)),        // 用完，但已经过了恢复时间
+        nil,                                      // 还没查过
+    ]
+
+    let weekly = QuotaDisplay.columnSummary(of: QuotaDisplay.columns[0], snapshots: snapshots, now: now)
+    #expect(weekly == QuotaDisplay.ColumnSummary(ahead: 1, over: 2, farOver: 1, exhausted: 1))
+
+    // 5 小时额度没有节奏，也没有用完的
+    let fiveHour = QuotaDisplay.columnSummary(of: QuotaDisplay.columns[1], snapshots: snapshots, now: now)
+    #expect(fiveHour.isEmpty)
+    // 页面上没有这一组
+    #expect(QuotaDisplay.columnSummary(of: QuotaDisplay.columns[2], snapshots: snapshots, now: now).isEmpty)
+}
+
 // MARK: - 同组用完时变灰
 
 private func group(_ name: String, weekly: QuotaWindow.Status, _ weeklyFraction: Double?,
@@ -195,7 +254,7 @@ func showsQueryAge(secondsAgo: TimeInterval, text: String) {
     let lines = QuotaDisplay.summary(of: account, snapshot: snapshot, now: now).split(separator: "\n")
 
     #expect(lines[0] == "alice@example.com · 20x")
-    #expect(lines[1] == "Gemini weekly 剩余 82%，3d3h 后恢复")
+    #expect(lines[1] == "Gemini weekly 剩余 82%，3d3h 后恢复，富余 2.6 天")
     #expect(lines[2] == "Gemini 5h 剩余 100%")
     #expect(lines[3] == "Claude/GPT weekly 已用完，2h11m 后恢复")
     #expect(lines[4] == "Claude/GPT 5h 暂不适用")
@@ -220,4 +279,36 @@ func showsQueryAge(secondsAgo: TimeInterval, text: String) {
 @Test func summarizesAnAccountNeverQueried() {
     let text = QuotaDisplay.summary(of: Account(email: "bob@example.com"), snapshot: nil, now: now)
     #expect(text == "bob@example.com · 等级未知\n未查询")
+}
+
+// MARK: - 点开格子看详情
+
+/// 详情：剩余、恢复时刻和倒计时、变灰的原因、节奏说明，一行一句。
+@Test func detailsExplainACell() {
+    let reset = ResetTime(date: now.addingTimeInterval(3.5 * 86_400), precision: .approximate)
+    let window = QuotaWindow(kind: .weekly, remainingFraction: 0.3, status: .available, detail: nil, reset: reset)
+    let pace = QuotaPace.weekly(window, now: now)
+
+    let lines = QuotaDisplay.details(of: window, blocked: false, pace: pace, now: now)
+    #expect(lines.count == 4)
+    #expect(lines[0] == "剩余 30%")
+    #expect(lines[1].hasPrefix("大约 ") && lines[1].hasSuffix(" 恢复，还有 3d12h"))
+    #expect(lines[2].contains("应剩 50%，实际剩 30%"))
+    #expect(lines[3].contains("多用了约 1.4 天的量"))
+
+    // 变灰：说明原因
+    let blocked = QuotaDisplay.details(of: window, blocked: true, pace: pace, now: now)
+    #expect(blocked.contains("同组的另一条额度用完了，要等它恢复才能接着用"))
+}
+
+/// 没有节奏的格子只写剩余和恢复时间；恢复时间过了要说清楚。
+@Test func detailsWithoutPace() {
+    let full = QuotaWindow(kind: .fiveHour, remainingFraction: 1, status: .available, detail: nil, reset: nil)
+    #expect(QuotaDisplay.details(of: full, blocked: false, pace: nil, now: now) == ["剩余 100%"])
+
+    let passed = QuotaWindow(kind: .fiveHour, remainingFraction: 0, status: .exhausted, detail: nil,
+                             reset: ResetTime(date: now.addingTimeInterval(-600), precision: .exact))
+    let lines = QuotaDisplay.details(of: passed, blocked: false, pace: nil, now: now)
+    #expect(lines[0] == "已用完")
+    #expect(lines[1].hasSuffix("已过，可能已经恢复，刷新后再看"))
 }

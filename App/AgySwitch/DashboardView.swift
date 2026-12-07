@@ -62,7 +62,7 @@ struct DashboardView: View {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 VStack(spacing: 0) {
                     // 列名只在表头写一次。表头放在滚动区外面，自然固定在上面
-                    DashboardHeader()
+                    DashboardHeader(dashboard: dashboard, now: context.date)
                         .padding(.horizontal, Self.sideInset)
                     Divider()
                     // ScrollViewReader：新加的号在最下面，加完自动滚过去
