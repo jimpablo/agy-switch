@@ -231,6 +231,7 @@ scripts/
   - 网页来源按说明文字判断，不看百分比：百分比是四舍五入的，说明文字为 "used some" 时也可能显示 `0%`。说明文字只认 10.3 列出的六种开头，而且要和所在的行对应，其他写法一律报错。
   - 本地 agy 来源按数值判断：`disabled` 为 true 时是 `notApplicable`，比例小于等于 0 时是 `exhausted`，其余为 `available`。
 - `reset.precision`：`approximate` 表示由查询时间加上说明文字中的相对时间推算，只精确到小时或分钟；`exact` 表示 agy 给出的 `reset_time`。说明文字里的时间是另一条额度的恢复时间时（两句 "does not currently apply"），不推算恢复时间。
+  - 页面没给周额度自己的恢复时间时（5 小时额度用完），沿用同一个号上一次查到的周额度恢复时间（`QuotaSnapshot.carryingResets`，在 `SnapshotList.record` 中进行）。恢复时间从这一轮第一次使用起固定，之后再用也不变（10.5），所以只要还没到就仍然有效。条件：这一条有剩余、有说明文字但没有恢复时间；上一次的同一条有恢复时间且还没到；剩余没有变多（允许 0.5 个百分点的四舍五入误差）。不满足时不显示倒计时。
 - `fetchedAt` 在生成快照时取整到秒，保证存盘后再读回与原值一致。
 - `detail` 保存页面原文。周额度用完时，原文末尾还有一句关于 AI credits 的说明，示例中省略。
 
@@ -516,6 +517,7 @@ scripts/
   - 约 3.4–4.7 秒：出现 `quota`，四个编号齐全，`plan_tier` 为空。
 - `quota` 的格式：`{"gemini-weekly": {"remaining_fraction": 0.955, "reset_time": "…", "reset_in_seconds": 601291}, …}`。编号为 `gemini-weekly`、`gemini-5h`、`3p-weekly`、`3p-5h`，可能带 `disabled`。
 - 未使用过的额度：`remaining_fraction` 为 1，`reset_time` 为 `1970-01-01T00:00:00Z`，表示没有恢复时间。
+- 恢复时间从这一轮第一次使用起固定，之后再用也不往后推。2026-12-07 实测同一个号：04:33 读到 Gemini 周额度剩 77.9%、`reset_time` 为 12-13 02:45:51，5 小时额度剩 41.0%、06:26:43；中间一直在用 agy，05:09 再读，剩余降到 75.0% 和 27.4%，两个 `reset_time` 都没变（按 `reset_in_seconds` 推回去为同一时刻）。所以上次查到的恢复时间在到达之前一直有效（6.1）。
 - 结束 agy：
   - 只发送一次 SIGINT 无法退出；在终端中按两次 Ctrl-C 约 5.4 秒退出；
   - SIGTERM 后 1–4 秒正常退出，用户配置的 MCP 子进程一并关闭；SIGKILL 会让这些子进程残留；

@@ -79,6 +79,7 @@ public struct QuotaWindow: Codable, Sendable, Equatable {
     public let detail: String?
     /// 恢复时间。没有恢复时间时为 nil：
     /// 额度满着还没用过，或者说明文字里的时间是另一条额度的（两句 "does not currently apply"）。
+    /// 后一种情况下，记录快照时会尽量沿用上次查到的（`carryingResets`）。
     public let reset: ResetTime?
 
     public init(kind: QuotaWindowKind, remainingFraction: Double?, status: Status,
@@ -131,5 +132,43 @@ public struct QuotaSnapshot: Codable, Sendable, Equatable {
         self.plan = plan
         self.detectedTier = detectedTier
         self.groups = groups
+    }
+}
+
+// MARK: - 沿用上次的恢复时间
+
+extension QuotaSnapshot {
+    /// 剩余比例的比较容差：网页只给整数百分比，和本地 agy 的精确小数比较时要留出四舍五入的余地。
+    static let roundingTolerance = 0.005
+
+    /// 页面没给某条额度自己的恢复时间时，沿用同一个号上一次查到的（DESIGN §6.1）。
+    ///
+    /// 5 小时额度用完时，网页的周额度那一行只写 5 小时额度的恢复时间，周额度还剩几天就看不到了。
+    /// 恢复时间从这一轮第一次使用起就固定了，之后再用也不会往后推
+    /// （2026-12-07 用本地 agy 实测：中间用了半小时，周额度和 5 小时额度的 reset_time 都没变），
+    /// 所以上次查到的时间只要还没到，就仍然是这一轮的恢复时间。
+    ///
+    /// 只在这种情况沿用：
+    /// - 这一条有剩余，页面有说明文字，却没给它的恢复时间（满额的没有说明文字，本来就没有恢复时间）；
+    /// - 上一次的同一条有恢复时间，而且还没到（到了就是新的一轮，旧时间作废）；
+    /// - 剩余没有变多（变多说明中间恢复过，也是新的一轮）。
+    func carryingResets(from previous: QuotaSnapshot) -> QuotaSnapshot {
+        let groups = groups.map { group in
+            QuotaGroup(name: group.name, windows: group.windows.map { window in
+                guard window.status == .available, window.reset == nil, window.detail != nil,
+                      let fraction = window.remainingFraction,
+                      let old = previous.groups.first(where: { $0.name == group.name })?
+                          .windows.first(where: { $0.kind == window.kind }),
+                      let reset = old.reset, reset.date > fetchedAt,
+                      let oldFraction = old.remainingFraction,
+                      fraction <= oldFraction + Self.roundingTolerance else {
+                    return window
+                }
+                return QuotaWindow(kind: window.kind, remainingFraction: fraction, status: window.status,
+                                   detail: window.detail, reset: reset)
+            })
+        }
+        return QuotaSnapshot(email: email, fetchedAt: fetchedAt, source: source, plan: plan,
+                             detectedTier: detectedTier, groups: groups)
     }
 }

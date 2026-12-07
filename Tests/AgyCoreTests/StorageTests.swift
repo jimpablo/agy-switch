@@ -106,6 +106,96 @@ private func temporaryDirectory() -> URL {
     #expect(list.latest(for: "alice@example.com") == nil)
 }
 
+// MARK: - 沿用上次的恢复时间
+
+private let hour: TimeInterval = 3_600
+private let day: TimeInterval = 86_400
+private let carryStart = Date(timeIntervalSince1970: 1_796_000_000)
+private let usedSomeWeekly = "You have used some of your weekly limit, it will fully refresh in 5 days, 21 hours."
+private let blockedWeekly = "You have hit your 5-hour limit, so the weekly limit does not currently apply. Your 5-hour limit will refresh in 2 hours, 9 minutes."
+
+/// Gemini 组的一次查询：周额度 + 5 小时额度。
+private func geminiSnapshot(at time: Date, weekly: QuotaWindow, fiveHour: QuotaWindow) -> QuotaSnapshot {
+    QuotaSnapshot(email: "alice@example.com", fetchedAt: time, source: .web, plan: "Google AI Ultra",
+                  groups: [QuotaGroup(name: "Gemini Models", windows: [weekly, fiveHour])])
+}
+
+private func weekly(_ fraction: Double?, _ status: QuotaWindow.Status = .available,
+                    detail: String?, resetAt: Date?) -> QuotaWindow {
+    QuotaWindow(kind: .weekly, remainingFraction: fraction, status: status, detail: detail,
+                reset: resetAt.map { ResetTime(date: $0, precision: .approximate) })
+}
+
+private let fiveHourUsedSome = QuotaWindow(kind: .fiveHour, remainingFraction: 0.5, status: .available,
+                                           detail: "You have used some of your 5-hour limit, it will fully refresh in 1 hour, 3 minutes.",
+                                           reset: ResetTime(date: carryStart.addingTimeInterval(hour), precision: .approximate))
+private let fiveHourHit = QuotaWindow(kind: .fiveHour, remainingFraction: 0, status: .exhausted,
+                                      detail: "You have hit your 5-hour limit, it will refresh in 2 hours, 9 minutes.",
+                                      reset: ResetTime(date: carryStart.addingTimeInterval(3 * hour), precision: .approximate))
+
+/// 先查到周额度"用了一部分"（有恢复时间），之后 5 小时额度用完、页面不再给周额度的时间：
+/// 记录第二次查询时，周额度沿用第一次的恢复时间。
+private func recordTwice(first: QuotaWindow, then second: QuotaWindow, after interval: TimeInterval = hour)
+    -> QuotaWindow? {
+    var list = SnapshotList()
+    list.record(geminiSnapshot(at: carryStart, weekly: first, fiveHour: fiveHourUsedSome))
+    list.record(geminiSnapshot(at: carryStart.addingTimeInterval(interval), weekly: second, fiveHour: fiveHourHit))
+    return list.latest(for: "alice@example.com")?.groups.first?.windows.first
+}
+
+@Test func blockedWeeklyKeepsTheLastKnownReset() {
+    let reset = carryStart.addingTimeInterval(5 * day)
+    let window = recordTwice(first: weekly(0.5, detail: usedSomeWeekly, resetAt: reset),
+                             then: weekly(0.41, detail: blockedWeekly, resetAt: nil))
+    #expect(window?.reset == ResetTime(date: reset, precision: .approximate))
+    #expect(window?.remainingFraction == 0.41)        // 数字和说明文字都是这次查到的
+    #expect(window?.detail == blockedWeekly)
+}
+
+/// 上次是本地 agy 的精确小数（0.4123），这次网页四舍五入成 41%：不算"变多"，照样沿用。
+@Test func roundedPercentStillCountsAsSameRound() {
+    let reset = carryStart.addingTimeInterval(5 * day)
+    let window = recordTwice(first: weekly(0.4123, detail: usedSomeWeekly, resetAt: reset),
+                             then: weekly(0.41, detail: blockedWeekly, resetAt: nil))
+    #expect(window?.reset?.date == reset)
+}
+
+/// 不沿用的情况：(上次的周额度, 这次的周额度, 两次相隔)
+private let notCarriedCases: [(QuotaWindow, QuotaWindow, TimeInterval)] = [
+    // 上次的恢复时间已经过了：现在是新的一轮
+    (weekly(0.5, detail: usedSomeWeekly, resetAt: carryStart.addingTimeInterval(2 * hour)),
+     weekly(0.41, detail: blockedWeekly, resetAt: nil), 3 * hour),
+    // 剩余变多了：中间恢复过
+    (weekly(0.3, detail: usedSomeWeekly, resetAt: carryStart.addingTimeInterval(5 * day)),
+     weekly(0.41, detail: blockedWeekly, resetAt: nil), hour),
+    // 上次就没有恢复时间（满额，还没用过）
+    (weekly(1, detail: nil, resetAt: nil),
+     weekly(0.41, detail: blockedWeekly, resetAt: nil), hour),
+    // 这次是满额（没有说明文字）：本来就没有恢复时间
+    (weekly(0.996, detail: usedSomeWeekly, resetAt: carryStart.addingTimeInterval(5 * day)),
+     weekly(1, detail: nil, resetAt: nil), hour),
+]
+
+@Test(arguments: notCarriedCases)
+func lastResetIsNotCarriedOver(first: QuotaWindow, second: QuotaWindow, interval: TimeInterval) {
+    #expect(recordTwice(first: first, then: second, after: interval)?.reset == nil)
+}
+
+/// 周额度用完时，5 小时额度"暂不适用"：不沿用 5 小时额度以前的恢复时间（那一格只写"暂不适用"）。
+@Test func notApplicableFiveHourGetsNoCarriedReset() {
+    var list = SnapshotList()
+    let weeklyUsed = weekly(0.2, detail: usedSomeWeekly, resetAt: carryStart.addingTimeInterval(5 * day))
+    list.record(geminiSnapshot(at: carryStart, weekly: weeklyUsed, fiveHour: fiveHourUsedSome))
+    let weeklyHit = weekly(0, .exhausted, detail: "You have hit your weekly limit, it refreshes in 5 days, 20 hours.",
+                           resetAt: carryStart.addingTimeInterval(5 * day))
+    let fiveHourNotApplicable = QuotaWindow(kind: .fiveHour, remainingFraction: nil, status: .notApplicable,
+                                            detail: "You have hit your weekly limit, the 5-hour limit does not currently apply.",
+                                            reset: nil)
+    list.record(geminiSnapshot(at: carryStart.addingTimeInterval(600), weekly: weeklyHit, fiveHour: fiveHourNotApplicable))
+
+    #expect(list.latest(for: "alice@example.com")?.groups.first?.windows.last?.reset == nil)
+}
+
 // MARK: - JSON 文件
 
 @Test func missingFileLoadsAsNothing() throws {

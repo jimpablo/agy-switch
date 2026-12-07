@@ -96,11 +96,12 @@ public struct SnapshotList: Equatable, Sendable {
 
     /// 记录一次查询结果，替换该账号原来的那条。
     /// 如果它比已有的还旧（写入的先后顺序乱了），保留原来的。
+    /// 页面没给的恢复时间，沿用原来那条里还没到的（`QuotaSnapshot.carryingResets`）。
     public mutating func record(_ snapshot: QuotaSnapshot) {
         let email = AccountList.normalize(snapshot.email)
         if let index = snapshots.firstIndex(where: { AccountList.normalize($0.email) == email }) {
             if snapshots[index].fetchedAt <= snapshot.fetchedAt {
-                snapshots[index] = snapshot
+                snapshots[index] = snapshot.carryingResets(from: snapshots[index])
             }
         } else {
             snapshots.append(snapshot)

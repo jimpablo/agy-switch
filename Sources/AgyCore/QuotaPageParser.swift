@@ -180,7 +180,8 @@ public enum QuotaPageParser {
         (.weekly, "You have hit your weekly limit, it refreshes in", .exhausted, true),
         // 5 小时额度用完了：周额度自己没用完，网页照常显示它的百分比，所以是普通的剩余。
         // "现在用不了"由同组的 5 小时额度体现（看板上把这一格变灰，见 QuotaDisplay.Column.isBlocked）。
-        // 句子里是 5 小时额度的恢复时间，所以周额度没有恢复时间
+        // 句子里是 5 小时额度的恢复时间，所以这里不给周额度恢复时间；
+        // 记录快照时会沿用上次查到的（QuotaSnapshot.carryingResets）
         (.weekly, "You have hit your 5-hour limit, so the weekly limit does not currently apply.", .available, false),
         (.fiveHour, "You have used some of your 5-hour limit, it will fully refresh in", .available, true),
         (.fiveHour, "You have hit your 5-hour limit, it will refresh in", .exhausted, true),
