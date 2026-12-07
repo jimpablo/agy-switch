@@ -104,7 +104,8 @@ open -g -na "Google Chrome" --args --profile-email=<email> \
    - group headings `Gemini Models` and `Claude and GPT models`;
    - row labels `Weekly Limit Remaining` and `Five Hour Limit Remaining`;
    - `NN%` and the relative "fully refresh in …" text.
-5. When the weekly limit is exhausted, the 5h row has no percentage.
+5. When the weekly limit is exhausted, the 5h row has no percentage. When the 5h limit is exhausted, the weekly row keeps its percentage but "does not currently apply".
+   - Both of these sentences start with "You have hit your". Match the full known openings per row (`QuotaPageParser.details`, DESIGN §10.3), never a bare prefix; anything else is an error.
 
 **Current account only: agy's official statusLine** (DESIGN §3, §10).
 - `-p` mode never calls statusLine. So start agy in interactive mode inside a pty, with `--settings '{"statusLine":{…}}'` (this session only; never saved).

@@ -169,6 +169,22 @@ public enum QuotaPageParser {
         return QuotaGroup(name: name, windows: windows)
     }
 
+    /// 说明文字的开头 → 状态。只认实测见过的整句开头，而且必须和所在的行对得上。
+    ///
+    /// 两句"暂不适用"也以 "You have hit your" 开头，说的却是另一条额度用完了。
+    /// 以前只看 "You have hit your" 就当成用完，结果 5 小时额度用完时，
+    /// 还剩 41% 的周额度被显示成"已用完"，倒计时也成了 5 小时额度的（2026-12-07 实测）。
+    static let details: [(kind: QuotaWindowKind, prefix: String, status: QuotaWindow.Status)] = [
+        (.weekly, "You have used some of your weekly limit, it will fully refresh in", .available),
+        (.weekly, "You have hit your weekly limit, it refreshes in", .exhausted),
+        // 5 小时额度用完了：周额度这一行照样有百分比，句子里是 5 小时额度的恢复时间
+        (.weekly, "You have hit your 5-hour limit, so the weekly limit does not currently apply.", .notApplicable),
+        (.fiveHour, "You have used some of your 5-hour limit, it will fully refresh in", .available),
+        (.fiveHour, "You have hit your 5-hour limit, it will refresh in", .exhausted),
+        // 周额度用完了：5 小时额度这一行没有百分比，句子里是周额度的恢复时间
+        (.fiveHour, "You have hit your weekly limit, the 5-hour limit does not currently apply.", .notApplicable),
+    ]
+
     /// 根据说明文字判断状态、推算恢复时间。只认识实测见过的写法。
     private static func window(kind: QuotaWindowKind, fraction: Double?, detail: String?,
                                fetchedAt: Date) throws -> QuotaWindow {
@@ -179,20 +195,15 @@ public enum QuotaPageParser {
                                detail: nil, reset: nil)
         }
 
-        // 注意判断顺序：这句也以 "You have hit your" 开头，所以要排在"用完"前面。
-        if detail.hasPrefix("You have hit your weekly limit, the 5-hour limit does not currently apply") {
-            // 句子里的时间说的是周额度什么时候恢复，不是 5 小时额度，所以不推算恢复时间。
-            return QuotaWindow(kind: kind, remainingFraction: fraction, status: .notApplicable,
-                               detail: detail, reset: nil)
+        guard let status = details.first(where: { $0.kind == kind && detail.hasPrefix($0.prefix) })?.status else {
+            throw QuotaPageError.unrecognizedLayout
         }
 
-        let status: QuotaWindow.Status
-        if detail.hasPrefix("You have hit your") {
-            status = .exhausted
-        } else if detail.hasPrefix("You have used some of your") {
-            status = .available
-        } else {
-            throw QuotaPageError.unrecognizedLayout
+        if status == .notApplicable {
+            // 句子里的时间说的是另一条额度什么时候恢复，不是这一条的，所以不推算恢复时间。
+            // 有百分比就照样保存（周额度那一行有，5 小时额度那一行没有）。
+            return QuotaWindow(kind: kind, remainingFraction: fraction, status: .notApplicable,
+                               detail: detail, reset: nil)
         }
 
         // 有说明文字就必须能取出恢复时间，否则说明写法变了

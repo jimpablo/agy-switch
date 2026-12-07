@@ -226,10 +226,11 @@ scripts/
 
 - `source`：`web` 或 `agyCLI`。来自本地 agy 的快照保留原始小数（如 `0.95525706`），`reset.precision` 为 `exact`，没有 `plan`、`detectedTier` 和 `detail`。
 - `remainingFraction`：剩余比例，取值 0–1。网页上的 56% 存为 0.56。
-- `status`：`available`（满额或用了一部分）、`exhausted`（已用完）、`notApplicable`（周额度用完后，5 小时额度暂不适用）。
-  - 网页来源按说明文字判断，不看百分比：百分比是四舍五入的，说明文字为 "used some" 时也可能显示 `0%`。
+- `status`：`available`（满额或用了一部分）、`exhausted`（已用完）、`notApplicable`（另一条额度用完了，这一条暂不适用）。
+  - 周额度用完后，5 小时额度暂不适用，没有 `remainingFraction`；5 小时额度用完后，周额度暂不适用，但保留页面上的百分比。
+  - 网页来源按说明文字判断，不看百分比：百分比是四舍五入的，说明文字为 "used some" 时也可能显示 `0%`。说明文字只认 10.3 列出的六种开头，而且要和所在的行对应，其他写法一律报错。
   - 本地 agy 来源按数值判断：`disabled` 为 true 时是 `notApplicable`，比例小于等于 0 时是 `exhausted`，其余为 `available`。
-- `reset.precision`：`approximate` 表示由查询时间加上说明文字中的相对时间推算，只精确到小时或分钟；`exact` 表示 agy 给出的 `reset_time`。5 小时额度暂不适用时不推算恢复时间，因为那句说明指的是周额度的恢复时间。
+- `reset.precision`：`approximate` 表示由查询时间加上说明文字中的相对时间推算，只精确到小时或分钟；`exact` 表示 agy 给出的 `reset_time`。暂不适用时不推算恢复时间，因为那句说明里的时间是另一条额度的恢复时间。
 - `fetchedAt` 在生成快照时取整到秒，保证存盘后再读回与原值一致。
 - `detail` 保存页面原文。周额度用完时，原文末尾还有一句关于 AI credits 的说明，示例中省略。
 
@@ -452,6 +453,18 @@ scripts/
 
 - 网页内容区的范围不固定：有时包含侧边栏、对话输入框等背景内容（约 62 个元素），有时只有设置面板（约 33 个）。解析时以 "Models & Usage" 为锚点，不依赖位置。
 - 每个分组的结构：标题（AXHeading）→ "Weekly Limit Remaining" →（说明文字）→ "NN%" → "Five Hour Limit Remaining" →（说明文字）→（"NN%"）。满额时没有说明文字；周额度用完时，5 小时那一行没有百分比。
+- 说明文字的六种开头（必须出现在对应的行）：
+
+  | 行 | 开头 | 状态 | 句中的时间 |
+  |---|---|---|---|
+  | 周额度 | `You have used some of your weekly limit, it will fully refresh in` | 用了一部分 | 周额度恢复 |
+  | 周额度 | `You have hit your weekly limit, it refreshes in` | 已用完 | 周额度恢复 |
+  | 周额度 | `You have hit your 5-hour limit, so the weekly limit does not currently apply.` | 暂不适用（仍有百分比） | 5 小时额度恢复 |
+  | 5 小时 | `You have used some of your 5-hour limit, it will fully refresh in` | 用了一部分 | 5 小时额度恢复 |
+  | 5 小时 | `You have hit your 5-hour limit, it will refresh in` | 已用完 | 5 小时额度恢复 |
+  | 5 小时 | `You have hit your weekly limit, the 5-hour limit does not currently apply.` | 暂不适用（没有百分比） | 周额度恢复 |
+
+  - 两句"暂不适用"也以 "You have hit your" 开头。以前只看这个开头就判为用完，2026-12-07 两个号 5 小时额度用完时，还剩 41% 和 50% 的周额度被显示成"已用完"，倒计时也是 5 小时额度的。现在逐句核对，并核对所在的行，没见过的写法一律报错。
 - 百分比四舍五入：说明文字为 "used some" 时也可能显示 `0%` 或 `100%`。判断是否用完要看说明文字（"You have hit your weekly limit"）。
 - 相对时间的写法包括 `6 days, 10 hours`、`1 day, 1 hour`、`4 hours, 4 minutes`、`1 hour, 20 minutes` 和只有分钟的 `23 minutes`。
 - 套餐说明文字可以区分等级：

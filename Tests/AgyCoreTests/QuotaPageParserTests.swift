@@ -64,6 +64,47 @@ private func at(days: Int = 0, hours: Int = 0, minutes: Int = 0) -> ResetTime {
     #expect(claude.windows.first?.reset == at(days: 1, hours: 1))
 }
 
+/// 把样例里的说明文字和百分比换掉，造出样例里没有的状态。
+private func replacingTexts(in fixture: String, _ replacements: [String: String]) throws -> [PageElement] {
+    try loadPageElements(fixture).map { PageElement(role: $0.role, text: replacements[$0.text] ?? $0.text) }
+}
+
+private let geminiWeeklyUsedSome = "You have used some of your weekly limit, it will fully refresh in 2 days, 1 hour."
+private let geminiFiveHourUsedSome = "You have used some of your 5-hour limit, it will fully refresh in 1 hour, 20 minutes."
+private let fiveHourHitOnWeeklyRow = "You have hit your 5-hour limit, so the weekly limit does not currently apply. Your 5-hour limit will refresh in 2 hours, 9 minutes."
+private let fiveHourHit = "You have hit your 5-hour limit, it will refresh in 2 hours, 9 minutes. If on a supported paid plan, you can use AI credits in the interim."
+
+/// 5 小时额度用完（2026-12-07 实测的写法）：周额度那一行仍有百分比，说明文字也以 "You have hit your" 开头，
+/// 但它不是用完，而是"暂不适用"；句子里的时间是 5 小时额度的，不能当成周额度的恢复时间。
+@Test func fiveHourHitLeavesWeeklyNotApplicable() throws {
+    let elements = try replacingTexts(in: "quota-page-in-use", [
+        geminiWeeklyUsedSome: fiveHourHitOnWeeklyRow,
+        geminiFiveHourUsedSome: fiveHourHit,
+        "94%": "0%",
+    ])
+    let page = try QuotaPageParser.parse(elements, fetchedAt: fetchedAt)
+
+    #expect(page.groups.first?.windows == [
+        QuotaWindow(kind: .weekly, remainingFraction: 0.08, status: .notApplicable,
+                    detail: fiveHourHitOnWeeklyRow, reset: nil),
+        QuotaWindow(kind: .fiveHour, remainingFraction: 0.0, status: .exhausted,
+                    detail: fiveHourHit, reset: at(hours: 2, minutes: 9)),
+    ])
+}
+
+/// 没见过的句子，或者句子出现在不对应的行（周额度那一行说 5 小时额度用完）：报错，不猜。
+@Test(arguments: [
+    [geminiWeeklyUsedSome: "You have hit your monthly limit, it refreshes in 2 days, 1 hour."],
+    [geminiWeeklyUsedSome: fiveHourHit],
+    [geminiFiveHourUsedSome: fiveHourHitOnWeeklyRow],
+])
+func unknownOrMisplacedDetailIsUnrecognized(replacements: [String: String]) throws {
+    let elements = try replacingTexts(in: "quota-page-in-use", replacements)
+    #expect(throws: QuotaPageError.unrecognizedLayout) {
+        try QuotaPageParser.parse(elements, fetchedAt: fetchedAt)
+    }
+}
+
 /// 页面显示 0%，但说明文字是 "used some"：只是四舍五入，并没有用完。
 @Test func roundedZeroPercentIsNotExhausted() throws {
     let page = try QuotaPageParser.parse(loadPageElements("quota-page-20x-rounding"), fetchedAt: fetchedAt)
