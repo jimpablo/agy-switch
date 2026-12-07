@@ -74,9 +74,10 @@ private let geminiFiveHourUsedSome = "You have used some of your 5-hour limit, i
 private let fiveHourHitOnWeeklyRow = "You have hit your 5-hour limit, so the weekly limit does not currently apply. Your 5-hour limit will refresh in 2 hours, 9 minutes."
 private let fiveHourHit = "You have hit your 5-hour limit, it will refresh in 2 hours, 9 minutes. If on a supported paid plan, you can use AI credits in the interim."
 
-/// 5 小时额度用完（2026-12-07 实测的写法）：周额度那一行仍有百分比，说明文字也以 "You have hit your" 开头，
-/// 但它不是用完，而是"暂不适用"；句子里的时间是 5 小时额度的，不能当成周额度的恢复时间。
-@Test func fiveHourHitLeavesWeeklyNotApplicable() throws {
+/// 5 小时额度用完（2026-12-07 实测的写法）：周额度那一行的说明文字也以 "You have hit your" 开头，
+/// 但周额度自己没用完，网页照常显示它的百分比，所以是普通的剩余；
+/// 句子里的时间是 5 小时额度的，不能当成周额度的恢复时间。
+@Test func fiveHourHitLeavesWeeklyRemaining() throws {
     let elements = try replacingTexts(in: "quota-page-in-use", [
         geminiWeeklyUsedSome: fiveHourHitOnWeeklyRow,
         geminiFiveHourUsedSome: fiveHourHit,
@@ -85,7 +86,7 @@ private let fiveHourHit = "You have hit your 5-hour limit, it will refresh in 2 
     let page = try QuotaPageParser.parse(elements, fetchedAt: fetchedAt)
 
     #expect(page.groups.first?.windows == [
-        QuotaWindow(kind: .weekly, remainingFraction: 0.08, status: .notApplicable,
+        QuotaWindow(kind: .weekly, remainingFraction: 0.08, status: .available,
                     detail: fiveHourHitOnWeeklyRow, reset: nil),
         QuotaWindow(kind: .fiveHour, remainingFraction: 0.0, status: .exhausted,
                     detail: fiveHourHit, reset: at(hours: 2, minutes: 9)),

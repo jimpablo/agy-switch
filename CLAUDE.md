@@ -104,7 +104,8 @@ open -g -na "Google Chrome" --args --profile-email=<email> \
    - group headings `Gemini Models` and `Claude and GPT models`;
    - row labels `Weekly Limit Remaining` and `Five Hour Limit Remaining`;
    - `NN%` and the relative "fully refresh in …" text.
-5. When the weekly limit is exhausted, the 5h row has no percentage. When the 5h limit is exhausted, the weekly row keeps its percentage but "does not currently apply".
+5. When the weekly limit is exhausted, the 5h row has no percentage (`notApplicable`). When the 5h limit is exhausted, the weekly row says it "does not currently apply" but keeps its percentage; it is parsed as `available` with no reset time.
+   - The board dims a window whose group sibling is exhausted (`QuotaDisplay.Column.isBlocked`), derived from status, not wording, so web and agy snapshots look the same (DESIGN §7.2).
    - Both of these sentences start with "You have hit your". Match the full known openings per row (`QuotaPageParser.details`, DESIGN §10.3), never a bare prefix; anything else is an error.
 
 **Current account only: agy's official statusLine** (DESIGN §3, §10).

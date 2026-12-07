@@ -59,12 +59,13 @@ public struct QuotaWindow: Codable, Sendable, Equatable {
     /// 由页面的说明文字判断，不看百分比：页面上的百分比是四舍五入的，
     /// 显示 0% 时可能还剩一点（说明文字是 "used some"），不能当成用完。
     public enum Status: String, Codable, Sendable {
-        /// 还能用（满额或用了一部分）。
+        /// 自己还没用完（满额或用了一部分）。
+        /// 5 小时额度用完时的周额度也是这个状态：网页照常显示它的百分比，
+        /// "现在用不了"由同组的 5 小时额度体现（看板上把这一格变灰）。
         case available
         /// 已用完（"You have hit your weekly limit"）。
         case exhausted
-        /// 暂不适用：另一条额度用完了，这一条暂时不起作用。
-        /// 周额度用完时的 5 小时额度（页面上没有百分比），或 5 小时额度用完时的周额度（百分比照样有）。
+        /// 暂不适用：周额度用完后，5 小时额度不再起作用（页面上没有百分比）。
         case notApplicable
     }
 
@@ -77,7 +78,7 @@ public struct QuotaWindow: Codable, Sendable, Equatable {
     /// 页面上的原始说明文字，原样保存，方便核对。
     public let detail: String?
     /// 恢复时间。没有恢复时间时为 nil：
-    /// 额度满着还没用过，或者"暂不适用"（页面上那句话里的时间是另一条额度的）。
+    /// 额度满着还没用过，或者说明文字里的时间是另一条额度的（两句 "does not currently apply"）。
     public let reset: ResetTime?
 
     public init(kind: QuotaWindowKind, remainingFraction: Double?, status: Status,
