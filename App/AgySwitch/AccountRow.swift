@@ -88,7 +88,7 @@ struct AccountRow: View {
                 accountInfo
                     .frame(width: DashboardLayout.accountWidth, alignment: .leading)
                 ForEach(QuotaDisplay.columns) { column in
-                    QuotaCell(window: column.window(in: snapshot), now: now)
+                    QuotaCell(window: column.window(in: snapshot), blocked: column.isBlocked(in: snapshot), now: now)
                         .frame(minWidth: DashboardLayout.quotaMinWidth, maxWidth: .infinity, alignment: .leading)
                 }
                 trailing
@@ -402,12 +402,14 @@ struct TierBadge: View {
 struct QuotaCell: View {
     /// nil：还没查过，或者页面上没有这一条
     let window: QuotaWindow?
+    /// 同组另一条额度用完了：数字照常显示，整格变灰
+    let blocked: Bool
     let now: Date
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let window {
-                let remaining = QuotaDisplay.remaining(window)
+                let remaining = QuotaDisplay.remaining(window, blocked: blocked)
                 QuotaBar(fraction: remaining.bar, color: Self.barColor(remaining.style))
                     .frame(maxWidth: DashboardLayout.quotaBarMaxWidth)
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -418,14 +420,6 @@ struct QuotaCell: View {
                         // 数字变化时滚动过渡，不是生硬地跳
                         .contentTransition(.numericText())
                         .animation(.smooth, value: remaining.label)
-                    // 周额度还有、但 5 小时额度用完了：注明"暂不适用"，鼠标停留时说明原因。
-                    // 提示只加在这里：每格都加 .help 会多出上百个提示区域，可能拖慢滚动
-                    if let note = remaining.note {
-                        Text(note)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .help(QuotaDisplay.notApplicableReason(window.kind))
-                    }
                     if let reset = window.reset {
                         HStack(spacing: 3) {
                             Image(systemName: "clock.arrow.circlepath")
@@ -450,7 +444,7 @@ struct QuotaCell: View {
         case .normal: .green
         case .low: .orange
         case .exhausted: .red
-        case .notApplicable: .gray
+        case .dimmed: .gray
         }
     }
 
@@ -459,7 +453,7 @@ struct QuotaCell: View {
         case .normal: .primary
         case .low: .orange
         case .exhausted: .red
-        case .notApplicable: .secondary
+        case .dimmed: .secondary
         }
     }
 

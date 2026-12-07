@@ -24,8 +24,8 @@ private let remainingCases: [(QuotaWindow.Status, Double?, Bool, String, QuotaDi
     (.available, 0.15, true, "15%", .low),            // 不到 20%：橙色
     (.available, 0.2, true, "20%", .normal),
     (.exhausted, 0.0, true, "已用完", .exhausted),
-    (.notApplicable, nil, false, "暂不适用", .notApplicable),  // 周额度用完时的 5 小时额度：页面上没有数字
-    (.notApplicable, 0.41, false, "41%", .notApplicable),     // 5 小时额度用完时的周额度：和网页一样显示数字
+    (.notApplicable, nil, false, "暂不适用", .dimmed),         // 周额度用完时的 5 小时额度：页面上没有数字
+    (.notApplicable, 0.41, false, "41%", .dimmed),            // 0.2.5 存的周额度、或 agy 的 disabled 带数字：照常显示，变灰
 ]
 
 @Test(arguments: remainingCases)
@@ -36,7 +36,7 @@ func showsRemaining(status: QuotaWindow.Status, fraction: Double?, usedSome: Boo
     #expect(remaining.style == style)
 }
 
-/// 进度条：用完是空的；暂不适用有数字时照画，没有数字时不画。
+/// 进度条：用完是空的；暂不适用没有数字时不画，有数字时照画。
 @Test func barLength() {
     #expect(QuotaDisplay.remaining(window(.available, 0.56, usedSome: true)).bar == 0.56)
     #expect(QuotaDisplay.remaining(window(.exhausted, 0.0, usedSome: true)).bar == 0)
@@ -44,22 +44,59 @@ func showsRemaining(status: QuotaWindow.Status, fraction: Double?, usedSome: Boo
     #expect(QuotaDisplay.remaining(window(.notApplicable, 0.41, usedSome: false)).bar == 0.41)
 }
 
-/// 界面上的写法：百分比前面加"剩余"；暂不适用但有数字时，旁边注明"暂不适用"。
-@Test func labelAndNote() {
-    let available = QuotaDisplay.remaining(window(.available, 0.56, usedSome: true))
-    #expect(available.label == "剩余 56%")
-    #expect(available.note == nil)
-
-    let blockedWeekly = QuotaDisplay.remaining(window(.notApplicable, 0.41, usedSome: false))
-    #expect(blockedWeekly.label == "剩余 41%")
-    #expect(blockedWeekly.note == "暂不适用")
-
-    let blockedFiveHour = QuotaDisplay.remaining(window(.notApplicable, nil, usedSome: false))
-    #expect(blockedFiveHour.label == "暂不适用")
-    #expect(blockedFiveHour.note == nil)
-
+/// 界面上的写法：百分比前面加"剩余"，其他原样。
+@Test func remainingLabel() {
+    #expect(QuotaDisplay.remaining(window(.available, 0.56, usedSome: true)).label == "剩余 56%")
     #expect(QuotaDisplay.remaining(window(.exhausted, 0.0, usedSome: true)).label == "已用完")
+    #expect(QuotaDisplay.remaining(window(.notApplicable, nil, usedSome: false)).label == "暂不适用")
     #expect(QuotaDisplay.remaining(window(.available, nil, usedSome: false)).label == "—")
+}
+
+/// 同组另一条额度用完了：数字和进度条照常（和网页一样），只是变灰；快用完的橙色也让位给灰色。
+@Test func blockedWindowKeepsItsNumberButIsDimmed() {
+    let blocked = QuotaDisplay.remaining(window(.available, 0.41, usedSome: false), blocked: true)
+    #expect(blocked == QuotaDisplay.Remaining(text: "41%", style: .dimmed, bar: 0.41, isPercent: true))
+    #expect(blocked.label == "剩余 41%")
+    #expect(QuotaDisplay.remaining(window(.available, 0.15, usedSome: true), blocked: true).style == .dimmed)
+    // 自己用完了就是"已用完"，不受影响
+    #expect(QuotaDisplay.remaining(window(.exhausted, 0.0, usedSome: true), blocked: true).style == .exhausted)
+}
+
+// MARK: - 同组用完时变灰
+
+private func group(_ name: String, weekly: QuotaWindow.Status, _ weeklyFraction: Double?,
+                   fiveHour: QuotaWindow.Status, _ fiveHourFraction: Double?) -> QuotaGroup {
+    QuotaGroup(name: name, windows: [
+        QuotaWindow(kind: .weekly, remainingFraction: weeklyFraction, status: weekly, detail: nil, reset: nil),
+        QuotaWindow(kind: .fiveHour, remainingFraction: fiveHourFraction, status: fiveHour, detail: nil, reset: nil),
+    ])
+}
+
+/// (周额度状态, 5 小时额度状态, 周额度那一格变灰, 5 小时那一格变灰)
+private let blockedCases: [(QuotaWindow.Status, QuotaWindow.Status, Bool, Bool)] = [
+    (.available, .available, false, false),
+    (.available, .exhausted, true, false),       // 5 小时额度用完：周额度还剩多少照常显示，变灰
+    (.exhausted, .notApplicable, false, true),   // 周额度用完：5 小时额度"暂不适用"
+    (.exhausted, .available, false, true),       // 本地 agy 来源没有"暂不适用"，同样变灰
+    (.exhausted, .exhausted, false, false),      // 两条都用完：都是红色
+]
+
+@Test(arguments: blockedCases)
+func blockedByTheOtherWindowOfTheGroup(weekly: QuotaWindow.Status, fiveHour: QuotaWindow.Status,
+                                       weeklyBlocked: Bool, fiveHourBlocked: Bool) {
+    let snapshot = QuotaSnapshot(email: "alice@example.com", fetchedAt: now, source: .web, plan: nil, groups: [
+        group("Gemini Models", weekly: weekly, 0.41, fiveHour: fiveHour, 0.5),
+        group("Claude and GPT models", weekly: .available, 0.8, fiveHour: .available, 1),
+    ])
+    #expect(QuotaDisplay.columns[0].isBlocked(in: snapshot) == weeklyBlocked)
+    #expect(QuotaDisplay.columns[1].isBlocked(in: snapshot) == fiveHourBlocked)
+    // 只看同一组：另一组不受影响
+    #expect(QuotaDisplay.columns[2].isBlocked(in: snapshot) == false)
+    #expect(QuotaDisplay.columns[3].isBlocked(in: snapshot) == false)
+}
+
+@Test func notBlockedWithoutSnapshot() {
+    #expect(QuotaDisplay.columns[0].isBlocked(in: nil) == false)
 }
 
 // MARK: - 时间
@@ -165,9 +202,9 @@ func showsQueryAge(secondsAgo: TimeInterval, text: String) {
     #expect(lines[5].hasPrefix("查询于 ") && lines[5].hasSuffix("（网页）"))
 }
 
-/// 5 小时额度用完：周额度照样写出剩余，并注明暂不适用（2026-12-07 的实际情况）。
+/// 5 小时额度用完：周额度照样写出剩余，和网页一样；下一行就是 5 小时额度用完（2026-12-07 的实际情况）。
 @Test func summarizesWeeklyBlockedByFiveHour() {
-    let weekly = QuotaWindow(kind: .weekly, remainingFraction: 0.41, status: .notApplicable, detail: nil, reset: nil)
+    let weekly = QuotaWindow(kind: .weekly, remainingFraction: 0.41, status: .available, detail: nil, reset: nil)
     let fiveHour = QuotaWindow(kind: .fiveHour, remainingFraction: 0, status: .exhausted, detail: nil,
                                reset: ResetTime(date: now.addingTimeInterval(2 * 3_600 + 9 * 60 + 30), precision: .approximate))
     let snapshot = QuotaSnapshot(email: "alice@example.com", fetchedAt: now, source: .web, plan: "Google AI Ultra",
@@ -176,7 +213,7 @@ func showsQueryAge(secondsAgo: TimeInterval, text: String) {
     let lines = QuotaDisplay.summary(of: Account(email: "alice@example.com"), snapshot: snapshot, now: now)
         .split(separator: "\n")
 
-    #expect(lines[1] == "Gemini weekly 剩余 41%，暂不适用")
+    #expect(lines[1] == "Gemini weekly 剩余 41%")
     #expect(lines[2] == "Gemini 5h 已用完，2h9m 后恢复")
 }
 

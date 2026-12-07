@@ -11,8 +11,8 @@ public enum QuotaDisplay {
         case low
         /// 已用完：红色
         case exhausted
-        /// 暂不适用：灰色
-        case notApplicable
+        /// 现在用不了：灰色。"暂不适用"，或者同组另一条额度用完了（数字照常显示）
+        case dimmed
     }
 
     public struct Remaining: Sendable, Equatable {
@@ -26,8 +26,6 @@ public enum QuotaDisplay {
 
         /// 界面上的写法：百分比写成"剩余 56%"，其他原样
         public var label: String { isPercent ? "剩余 \(text)" : text }
-        /// 有百分比、但这条额度暂时不起作用（5 小时额度用完时的周额度）：数字旁边注明"暂不适用"
-        public var note: String? { style == .notApplicable && isPercent ? "暂不适用" : nil }
     }
 
     static let lowThreshold = 0.2
@@ -35,37 +33,32 @@ public enum QuotaDisplay {
     /// 剩余额度怎么显示。是否用完看说明文字（status），不看数字：页面上的百分比是四舍五入的。
     /// 数字和官方网页一样，只显示四舍五入后的整数：网页显示 100% 我们也显示 100%，
     /// 不再用 ">99%" / "<1%"。"已经用过一点"由旁边的恢复倒计时体现。本地 agy 给的是精确小数，同样四舍五入，两种来源一致。
-    public static func remaining(_ window: QuotaWindow) -> Remaining {
+    ///
+    /// `blocked`：同组另一条额度用完了（见 `Column.isBlocked`）。数字照常显示，只是变灰。
+    public static func remaining(_ window: QuotaWindow, blocked: Bool = false) -> Remaining {
         switch window.status {
         case .exhausted:
             return Remaining(text: "已用完", style: .exhausted, bar: 0, isPercent: false)
         case .notApplicable:
-            // 5 小时额度用完时，网页上周额度照样显示百分比：我们也显示，只是用灰色。
-            // 周额度用完时，5 小时额度那一行没有百分比，只写"暂不适用"。
+            // 周额度用完时的 5 小时额度：页面上没有百分比
             guard let fraction = window.remainingFraction else {
-                return Remaining(text: "暂不适用", style: .notApplicable, bar: nil, isPercent: false)
+                return Remaining(text: "暂不适用", style: .dimmed, bar: nil, isPercent: false)
             }
-            return Remaining(text: percent(fraction), style: .notApplicable, bar: fraction, isPercent: true)
+            // 有百分比就照常显示，变灰：0.2.5 把"5 小时额度用完时的周额度"存成了带百分比的 notApplicable，
+            // 本地 agy 的 disabled 也可能带着数字
+            return Remaining(text: percent(fraction), style: .dimmed, bar: fraction, isPercent: true)
         case .available:
             guard let fraction = window.remainingFraction else {
                 return Remaining(text: "—", style: .normal, bar: nil, isPercent: false)
             }
-            return Remaining(text: percent(fraction), style: fraction < lowThreshold ? .low : .normal,
-                             bar: fraction, isPercent: true)
+            let style: Style = blocked ? .dimmed : fraction < lowThreshold ? .low : .normal
+            return Remaining(text: percent(fraction), style: style, bar: fraction, isPercent: true)
         }
     }
 
     /// 0.56 → "56%"（四舍五入到整数）
     private static func percent(_ fraction: Double) -> String {
         "\(Int((fraction * 100).rounded()))%"
-    }
-
-    /// "暂不适用"的原因（鼠标停留时的提示）：是另一条额度用完了。
-    public static func notApplicableReason(_ kind: QuotaWindowKind) -> String {
-        switch kind {
-        case .weekly: "5 小时额度已用完，周额度暂不适用"
-        case .fiveHour: "周额度已用完，5 小时额度暂不适用"
-        }
     }
 
     /// 距离恢复还有多久：`2d7h` / `4h23m` / `23m` / `<1m`。已经过了恢复时间就显示"可能已恢复"。
@@ -134,6 +127,18 @@ public enum QuotaDisplay {
         public func window(in snapshot: QuotaSnapshot?) -> QuotaWindow? {
             snapshot?.groups.first { $0.name == group }?.windows.first { $0.kind == kind }
         }
+
+        /// 同组的另一条额度用完了，这一条自己没用完：这一组现在用不了，这一格变灰。
+        /// 例如 5 小时额度用完时，周额度还剩 41%，要等 5 小时额度恢复才能接着用
+        /// （网页上写 "the weekly limit does not currently apply"）。
+        /// 由同组两条额度的状态推出来，不看说明文字，所以网页和本地 agy 两种来源一样处理。
+        public func isBlocked(in snapshot: QuotaSnapshot?) -> Bool {
+            guard let windows = snapshot?.groups.first(where: { $0.name == group })?.windows,
+                  let own = windows.first(where: { $0.kind == kind }), own.status != .exhausted else {
+                return false
+            }
+            return windows.contains { $0.kind != kind && $0.status == .exhausted }
+        }
     }
 
     /// 4 条额度，顺序和官方 agy 一致：每组先 weekly 再 5h。
@@ -166,9 +171,6 @@ public enum QuotaDisplay {
             }
             let remaining = remaining(window)
             var line = column.label + " " + remaining.label
-            if let note = remaining.note {
-                line += "，\(note)"
-            }
             if let reset = window.reset {
                 line += "，\(countdown(to: reset.date, now: now)) 后恢复"
             }
