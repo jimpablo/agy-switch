@@ -24,7 +24,8 @@ private let remainingCases: [(QuotaWindow.Status, Double?, Bool, String, QuotaDi
     (.available, 0.15, true, "15%", .low),            // 不到 20%：橙色
     (.available, 0.2, true, "20%", .normal),
     (.exhausted, 0.0, true, "已用完", .exhausted),
-    (.notApplicable, nil, false, "暂不适用", .notApplicable),
+    (.notApplicable, nil, false, "暂不适用", .notApplicable),  // 周额度用完时的 5 小时额度：页面上没有数字
+    (.notApplicable, 0.41, false, "41%", .notApplicable),     // 5 小时额度用完时的周额度：和网页一样显示数字
 ]
 
 @Test(arguments: remainingCases)
@@ -35,11 +36,30 @@ func showsRemaining(status: QuotaWindow.Status, fraction: Double?, usedSome: Boo
     #expect(remaining.style == style)
 }
 
-/// 进度条：用完是空的；暂不适用不画。
+/// 进度条：用完是空的；暂不适用有数字时照画，没有数字时不画。
 @Test func barLength() {
     #expect(QuotaDisplay.remaining(window(.available, 0.56, usedSome: true)).bar == 0.56)
     #expect(QuotaDisplay.remaining(window(.exhausted, 0.0, usedSome: true)).bar == 0)
     #expect(QuotaDisplay.remaining(window(.notApplicable, nil, usedSome: false)).bar == nil)
+    #expect(QuotaDisplay.remaining(window(.notApplicable, 0.41, usedSome: false)).bar == 0.41)
+}
+
+/// 界面上的写法：百分比前面加"剩余"；暂不适用但有数字时，旁边注明"暂不适用"。
+@Test func labelAndNote() {
+    let available = QuotaDisplay.remaining(window(.available, 0.56, usedSome: true))
+    #expect(available.label == "剩余 56%")
+    #expect(available.note == nil)
+
+    let blockedWeekly = QuotaDisplay.remaining(window(.notApplicable, 0.41, usedSome: false))
+    #expect(blockedWeekly.label == "剩余 41%")
+    #expect(blockedWeekly.note == "暂不适用")
+
+    let blockedFiveHour = QuotaDisplay.remaining(window(.notApplicable, nil, usedSome: false))
+    #expect(blockedFiveHour.label == "暂不适用")
+    #expect(blockedFiveHour.note == nil)
+
+    #expect(QuotaDisplay.remaining(window(.exhausted, 0.0, usedSome: true)).label == "已用完")
+    #expect(QuotaDisplay.remaining(window(.available, nil, usedSome: false)).label == "—")
 }
 
 // MARK: - 时间
@@ -143,6 +163,21 @@ func showsQueryAge(secondsAgo: TimeInterval, text: String) {
     #expect(lines[3] == "Claude/GPT weekly 已用完，2h11m 后恢复")
     #expect(lines[4] == "Claude/GPT 5h 暂不适用")
     #expect(lines[5].hasPrefix("查询于 ") && lines[5].hasSuffix("（网页）"))
+}
+
+/// 5 小时额度用完：周额度照样写出剩余，并注明暂不适用（2026-12-07 的实际情况）。
+@Test func summarizesWeeklyBlockedByFiveHour() {
+    let weekly = QuotaWindow(kind: .weekly, remainingFraction: 0.41, status: .notApplicable, detail: nil, reset: nil)
+    let fiveHour = QuotaWindow(kind: .fiveHour, remainingFraction: 0, status: .exhausted, detail: nil,
+                               reset: ResetTime(date: now.addingTimeInterval(2 * 3_600 + 9 * 60 + 30), precision: .approximate))
+    let snapshot = QuotaSnapshot(email: "alice@example.com", fetchedAt: now, source: .web, plan: "Google AI Ultra",
+                                 groups: [QuotaGroup(name: "Gemini Models", windows: [weekly, fiveHour])])
+
+    let lines = QuotaDisplay.summary(of: Account(email: "alice@example.com"), snapshot: snapshot, now: now)
+        .split(separator: "\n")
+
+    #expect(lines[1] == "Gemini weekly 剩余 41%，暂不适用")
+    #expect(lines[2] == "Gemini 5h 已用完，2h9m 后恢复")
 }
 
 @Test func summarizesAnAccountNeverQueried() {

@@ -16,10 +16,18 @@ public enum QuotaDisplay {
     }
 
     public struct Remaining: Sendable, Equatable {
+        /// "56%"、"已用完"、"暂不适用" 或 "—"
         public let text: String
         public let style: Style
         /// 进度条长度 0...1；nil = 不画进度条
         public let bar: Double?
+        /// text 是百分比
+        public let isPercent: Bool
+
+        /// 界面上的写法：百分比写成"剩余 56%"，其他原样
+        public var label: String { isPercent ? "剩余 \(text)" : text }
+        /// 有百分比、但这条额度暂时不起作用（5 小时额度用完时的周额度）：数字旁边注明"暂不适用"
+        public var note: String? { style == .notApplicable && isPercent ? "暂不适用" : nil }
     }
 
     static let lowThreshold = 0.2
@@ -30,15 +38,33 @@ public enum QuotaDisplay {
     public static func remaining(_ window: QuotaWindow) -> Remaining {
         switch window.status {
         case .exhausted:
-            return Remaining(text: "已用完", style: .exhausted, bar: 0)
+            return Remaining(text: "已用完", style: .exhausted, bar: 0, isPercent: false)
         case .notApplicable:
-            return Remaining(text: "暂不适用", style: .notApplicable, bar: nil)
+            // 5 小时额度用完时，网页上周额度照样显示百分比：我们也显示，只是用灰色。
+            // 周额度用完时，5 小时额度那一行没有百分比，只写"暂不适用"。
+            guard let fraction = window.remainingFraction else {
+                return Remaining(text: "暂不适用", style: .notApplicable, bar: nil, isPercent: false)
+            }
+            return Remaining(text: percent(fraction), style: .notApplicable, bar: fraction, isPercent: true)
         case .available:
             guard let fraction = window.remainingFraction else {
-                return Remaining(text: "—", style: .normal, bar: nil)
+                return Remaining(text: "—", style: .normal, bar: nil, isPercent: false)
             }
-            let percent = Int((fraction * 100).rounded())
-            return Remaining(text: "\(percent)%", style: fraction < lowThreshold ? .low : .normal, bar: fraction)
+            return Remaining(text: percent(fraction), style: fraction < lowThreshold ? .low : .normal,
+                             bar: fraction, isPercent: true)
+        }
+    }
+
+    /// 0.56 → "56%"（四舍五入到整数）
+    private static func percent(_ fraction: Double) -> String {
+        "\(Int((fraction * 100).rounded()))%"
+    }
+
+    /// "暂不适用"的原因（鼠标停留时的提示）：是另一条额度用完了。
+    public static func notApplicableReason(_ kind: QuotaWindowKind) -> String {
+        switch kind {
+        case .weekly: "5 小时额度已用完，周额度暂不适用"
+        case .fiveHour: "周额度已用完，5 小时额度暂不适用"
         }
     }
 
@@ -139,8 +165,10 @@ public enum QuotaDisplay {
                 continue
             }
             let remaining = remaining(window)
-            var line = column.label + " "
-                + (window.status == .available && window.remainingFraction != nil ? "剩余 " : "") + remaining.text
+            var line = column.label + " " + remaining.label
+            if let note = remaining.note {
+                line += "，\(note)"
+            }
             if let reset = window.reset {
                 line += "，\(countdown(to: reset.date, now: now)) 后恢复"
             }

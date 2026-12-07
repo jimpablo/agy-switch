@@ -411,14 +411,21 @@ struct QuotaCell: View {
                 QuotaBar(fraction: remaining.bar, color: Self.barColor(remaining.style))
                     .frame(maxWidth: DashboardLayout.quotaBarMaxWidth)
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    let text = text(for: window, remaining: remaining)
-                    Text(text)
+                    Text(remaining.label)
                         .font(.body.weight(.semibold))
                         .foregroundStyle(Self.textColor(remaining.style))
                         .monospacedDigit()
                         // 数字变化时滚动过渡，不是生硬地跳
                         .contentTransition(.numericText())
-                        .animation(.smooth, value: text)
+                        .animation(.smooth, value: remaining.label)
+                    // 周额度还有、但 5 小时额度用完了：注明"暂不适用"，鼠标停留时说明原因。
+                    // 提示只加在这里：每格都加 .help 会多出上百个提示区域，可能拖慢滚动
+                    if let note = remaining.note {
+                        Text(note)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .help(QuotaDisplay.notApplicableReason(window.kind))
+                    }
                     if let reset = window.reset {
                         HStack(spacing: 3) {
                             Image(systemName: "clock.arrow.circlepath")
@@ -436,11 +443,6 @@ struct QuotaCell: View {
                 Text("—").foregroundStyle(.secondary)
             }
         }
-    }
-
-    /// 有百分比时写成"剩余 56%"；"已用完""暂不适用"原样显示
-    private func text(for window: QuotaWindow, remaining: QuotaDisplay.Remaining) -> String {
-        window.status == .available && window.remainingFraction != nil ? "剩余 \(remaining.text)" : remaining.text
     }
 
     private static func barColor(_ style: QuotaDisplay.Style) -> Color {
