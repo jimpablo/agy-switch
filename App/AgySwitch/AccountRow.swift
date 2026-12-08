@@ -88,7 +88,7 @@ struct HeaderColumn: View {
             [
                 "进度条上的竖线：按 7 天平均分配，现在应该剩多少。进度条超过竖线是富余，没到竖线是用快了（超支），差的那一段用浅色标出。",
                 "绿色：正常或富余；黄色：超支半天以上；橙色：超支一天半以上，或者接下来每天能用的不到平均速度的一半；红色：已用完。",
-                "现在：富余 \(summary.ahead) 个号，超支 \(summary.over) 个，用完 \(summary.exhausted) 个。",
+                "现在：富余 \(summary.ahead) 个号，超支 \(summary.over) 个，超支较多 \(summary.farOver) 个，用完 \(summary.exhausted) 个。",
                 "点额度格子可以看这个号的详情。",
             ]
         case .fiveHour:
@@ -123,12 +123,13 @@ struct DetailPopover: View {
 }
 
 /// 表头列名下面的汇总：图标和格子里的一样，后面是号的个数。没有可说的就留空（占着位置，表头高度不跳）。
-/// 只写图标和数字：四列挤在一起，写成"富余 8 超支 3"放不下；具体说明在鼠标停留的提示里
+/// 只写图标和数字：四列挤在一起，写成"富余 8 超支 3"放不下；具体说明点列名弹出。
+/// 四项都有时最宽（两位数约 134pt），间距 6 才放得进最窄的 140pt 列宽
 struct ColumnSummaryLabel: View {
     let summary: QuotaDisplay.ColumnSummary
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             if summary.isEmpty {
                 Text(" ")
             }
@@ -136,8 +137,10 @@ struct ColumnSummaryLabel: View {
                 item(PaceLabel.icon(.ahead), color: PaceLabel.color(.ahead), count: summary.ahead)
             }
             if summary.over > 0 {
-                let worst: QuotaPace.Level = summary.farOver > 0 ? .farOver : .over
-                item(PaceLabel.icon(worst), color: PaceLabel.color(worst), count: summary.over)
+                item(PaceLabel.icon(.over), color: PaceLabel.color(.over), count: summary.over)
+            }
+            if summary.farOver > 0 {
+                item(PaceLabel.icon(.farOver), color: PaceLabel.color(.farOver), count: summary.farOver)
             }
             if summary.exhausted > 0 {
                 item("xmark.circle.fill", color: .red, count: summary.exhausted)

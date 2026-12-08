@@ -186,14 +186,14 @@ public enum QuotaDisplay {
 
     // MARK: - 表头的汇总
 
-    /// 表头上每一列下面的汇总：所有号里，这一列富余、超支、用完的各有几个。
+    /// 表头上每一列下面的汇总：所有号里，这一列富余、超支、超支较多、用完的各有几个。
     /// 二十几个号一屏看不完，表头固定在上面，不用滚动就知道整体情况。
     public struct ColumnSummary: Sendable, Equatable {
         /// 周额度富余的号
         public var ahead = 0
-        /// 周额度超支的号（超支和超支较多都算）
+        /// 周额度超支的号（黄色），不含超支较多的
         public var over = 0
-        /// 其中超支较多的号：有的话表头的超支图标用橙色，没有就用黄色，和格子里最严重的一致
+        /// 周额度超支较多的号（橙色）。和超支分开数：合成一个数时，黄色的号也被算进了橙色（用户反馈，2026-12-08）
         public var farOver = 0
         /// 用完了、还没到恢复时间的号
         public var exhausted = 0
@@ -205,7 +205,7 @@ public enum QuotaDisplay {
             self.exhausted = exhausted
         }
 
-        public var isEmpty: Bool { ahead == 0 && over == 0 && exhausted == 0 }
+        public var isEmpty: Bool { ahead == 0 && over == 0 && farOver == 0 && exhausted == 0 }
     }
 
     /// 汇总一列。快照为 nil 的号（还没查过）不计。
@@ -221,7 +221,7 @@ public enum QuotaDisplay {
             switch column.pace(in: snapshot, now: now)?.level {
             case .ahead: summary.ahead += 1
             case .over: summary.over += 1
-            case .farOver: summary.over += 1; summary.farOver += 1
+            case .farOver: summary.farOver += 1
             case .onTrack, nil: break
             }
         }

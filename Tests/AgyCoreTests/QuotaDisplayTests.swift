@@ -112,7 +112,8 @@ private func paced(_ fraction: Double, daysLeft: Double) -> (QuotaWindow, QuotaP
     ]
 
     let weekly = QuotaDisplay.columnSummary(of: QuotaDisplay.columns[0], snapshots: snapshots, now: now)
-    #expect(weekly == QuotaDisplay.ColumnSummary(ahead: 1, over: 2, farOver: 1, exhausted: 1))
+    // 超支和超支较多分开数，不合并
+    #expect(weekly == QuotaDisplay.ColumnSummary(ahead: 1, over: 1, farOver: 1, exhausted: 1))
 
     // 5 小时额度没有节奏，也没有用完的
     let fiveHour = QuotaDisplay.columnSummary(of: QuotaDisplay.columns[1], snapshots: snapshots, now: now)
