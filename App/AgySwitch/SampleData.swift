@@ -4,7 +4,7 @@ import Foundation
 
 /// 演示数据：给 Xcode 预览和演示模式（-sampleData）用，只在 Debug 版本里有。
 /// README 的截图也用它，所以只放常见的状态：当前账号、额度充足、快用完、已用完，
-/// 以及周额度的几种节奏：富余、正常、超支一点（黄）、超支较多（橙）。
+/// 以及周额度的几种节奏：多剩、正常、超支一点（黄）、超支较多（橙）。
 /// 写进一个临时文件夹，不碰真实数据；查询一律失败，不会打开 Chrome。
 enum SampleData {
     static func dashboard(now: Date = Date()) -> Dashboard {

@@ -26,11 +26,11 @@ private func weekly(_ fraction: Double?, status: QuotaWindow.Status = .available
 
 /// (剩余, 离恢复几天, 节奏, 文字)
 private let levelCases: [(Double, Double, QuotaPace.Level, String)] = [
-    (0.82, 3.2, .ahead, "富余 2.5 天"),       // 应剩 46%，实际 82%
-    (0.30, 1.0, .ahead, "富余 1.1 天"),       // 只剩 30%，但明天就恢复：够用，不该不用
-    (0.15, 0.5, .ahead, "富余 0.6 天"),       // 还剩 15%（以前是橙色），按平均速度绰绰有余
+    (0.82, 3.2, .ahead, "多剩 2.5 天"),       // 应剩 46%，实际 82%
+    (0.30, 1.0, .ahead, "多剩 1.1 天"),       // 只剩 30%，但明天就恢复：够用
+    (0.15, 0.5, .ahead, "多剩 0.6 天"),       // 还剩 15%（以前是橙色），按平均速度绰绰有余
     (0.50, 3.5, .onTrack, "节奏正常"),
-    (0.57, 3.5, .onTrack, "节奏正常"),        // 富余 0.49 天：还不到半天
+    (0.57, 3.5, .onTrack, "节奏正常"),        // 多剩 0.49 天：还不到半天
     (0.43, 3.5, .onTrack, "节奏正常"),        // 超支 0.49 天
     (0.90, 6.9, .over, "超支 0.6 天"),        // 刚开始一小时就用了 10%
     (0.55, 5.0, .over, "超支 1.1 天"),        // 每天还能用平均速度的 77%：黄色
@@ -73,7 +73,7 @@ func classifiesPace(remaining: Double, daysLeft: Double, level: QuotaPace.Level,
     #expect(pace.level == .onTrack)
 }
 
-/// 时间在走，剩余不变：竖线往左走，同一个快照会从超支慢慢变成正常、富余。
+/// 时间在走，剩余不变：竖线往左走，同一个快照会从超支慢慢变成正常、多剩。
 @Test func paceFollowsTheClock() throws {
     let window = weekly(0.5, resetIn: 5 * day)
     let today = try #require(QuotaPace.weekly(window, now: now))
@@ -88,5 +88,18 @@ func classifiesPace(remaining: Double, daysLeft: Double, level: QuotaPace.Level,
     let pace = try #require(QuotaPace.weekly(weekly(0.3, resetIn: 3.5 * day), now: now))
     #expect(pace.help.contains("应剩 50%，实际剩 30%"))
     #expect(pace.help.contains("多用了约 1.4 天的量"))
-    #expect(pace.help.contains("平均每天可用 9%"))
+    #expect(pace.help.contains("剩余平摊到恢复前是每天 9%"))
+}
+
+/// 多剩时只陈述数字，不劝人多用：截图会发给家庭组成员看（用户反馈，2026-12-11）。
+@Test func aheadHelpDoesNotInviteMoreUse() throws {
+    // 和用户截图里的一样：应剩 24%，实际剩 31%
+    let pace = try #require(QuotaPace.weekly(weekly(0.31, resetIn: 1.66 * day), now: now))
+    #expect(pace.level == .ahead)
+    #expect(pace.text == "多剩 0.5 天")
+    #expect(pace.help.contains("比平均进度多剩约 0.5 天的量"))
+    #expect(pace.help.contains("剩余平摊到恢复前是每天 19%"))
+    for phrase in ["多用", "可用", "可以"] {
+        #expect(!pace.help.contains(phrase))
+    }
 }

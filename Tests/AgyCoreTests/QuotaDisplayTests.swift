@@ -70,7 +70,7 @@ private func paced(_ fraction: Double, daysLeft: Double) -> (QuotaWindow, QuotaP
     return (window, QuotaPace.weekly(window, now: now))
 }
 
-/// 有节奏时按节奏选颜色，不看"不到 20%"：富余和正常是正常颜色，超支黄色，超支较多橙色。
+/// 有节奏时按节奏选颜色，不看"不到 20%"：多剩和正常是正常颜色，超支黄色，超支较多橙色。
 @Test func paceDecidesTheStyle() {
     let cases: [(Double, Double, QuotaDisplay.Style)] = [
         (0.15, 0.5, .normal),   // 只剩 15%，但半天后就恢复：够用
@@ -87,7 +87,7 @@ private func paced(_ fraction: Double, daysLeft: Double) -> (QuotaWindow, QuotaP
     #expect(QuotaDisplay.remaining(window, blocked: true, pace: pace).style == .dimmed)
 }
 
-/// 表头汇总：富余、超支（其中较多）、用完的号各有几个。没查过的、用完但已过恢复时间的不算。
+/// 表头汇总：多剩、超支（其中较多）、用完的号各有几个。没查过的、用完但已过恢复时间的不算。
 @Test func summarizesAColumnAcrossAccounts() {
     func snapshot(_ weekly: QuotaWindow) -> QuotaSnapshot {
         QuotaSnapshot(email: "alice@example.com", fetchedAt: now, source: .web, plan: nil, groups: [
@@ -102,7 +102,7 @@ private func paced(_ fraction: Double, daysLeft: Double) -> (QuotaWindow, QuotaP
                     reset: ResetTime(date: now.addingTimeInterval(resetIn), precision: .approximate))
     }
     let snapshots: [QuotaSnapshot?] = [
-        snapshot(paced(0.82, daysLeft: 3.2).0),   // 富余
+        snapshot(paced(0.82, daysLeft: 3.2).0),   // 多剩
         snapshot(paced(0.50, daysLeft: 3.5).0),   // 正常
         snapshot(paced(0.55, daysLeft: 5.0).0),   // 超支
         snapshot(paced(0.60, daysLeft: 6.5).0),   // 超支较多
@@ -255,7 +255,7 @@ func showsQueryAge(secondsAgo: TimeInterval, text: String) {
     let lines = QuotaDisplay.summary(of: account, snapshot: snapshot, now: now).split(separator: "\n")
 
     #expect(lines[0] == "alice@example.com · 20x")
-    #expect(lines[1] == "Gemini weekly 剩余 82%，3d3h 后恢复，富余 2.6 天")
+    #expect(lines[1] == "Gemini weekly 剩余 82%，3d3h 后恢复，多剩 2.6 天")
     #expect(lines[2] == "Gemini 5h 剩余 100%")
     #expect(lines[3] == "Claude/GPT weekly 已用完，2h11m 后恢复")
     #expect(lines[4] == "Claude/GPT 5h 暂不适用")

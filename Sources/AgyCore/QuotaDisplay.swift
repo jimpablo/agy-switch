@@ -186,10 +186,10 @@ public enum QuotaDisplay {
 
     // MARK: - 表头的汇总
 
-    /// 表头上每一列下面的汇总：所有号里，这一列富余、超支、超支较多、用完的各有几个。
+    /// 表头上每一列下面的汇总：所有号里，这一列多剩、超支、超支较多、用完的各有几个。
     /// 二十几个号一屏看不完，表头固定在上面，不用滚动就知道整体情况。
     public struct ColumnSummary: Sendable, Equatable {
-        /// 周额度富余的号
+        /// 周额度比平均进度多剩的号
         public var ahead = 0
         /// 周额度超支的号（黄色），不含超支较多的
         public var over = 0
@@ -241,7 +241,7 @@ public enum QuotaDisplay {
     /// 一个号的额度摘要（右键菜单"复制额度"）。例如：
     ///
     ///     alice@example.com · 20x
-    ///     Gemini weekly 剩余 82%，3d3h 后恢复，富余 2.6 天
+    ///     Gemini weekly 剩余 82%，3d3h 后恢复，多剩 2.6 天
     ///     Gemini 5h 剩余 100%
     ///     …
     ///     查询于 2026年12月1日 17:38（网页）

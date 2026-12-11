@@ -2,12 +2,12 @@ import Foundation
 
 // 周额度的使用节奏（DESIGN §7.2）。
 // 一周的额度如果平均地用，每天用 1/7（约 14%）。拿"现在实际还剩多少"和"按平均速度现在应该还剩多少"比，
-// 就知道这个号用快了（后面几天会不够用）还是有富余（不用就在恢复时浪费了）。
+// 就知道这个号用快了（后面几天会不够用）还是比平均进度多剩（剩下的到恢复时就作废了）。
 // 纯计算，不推算额度数值本身：剩余永远是上次查到的数字，变的只是"应该剩多少"那条线。
 
 public struct QuotaPace: Sendable, Equatable {
     public enum Level: Sendable, Equatable {
-        /// 富余：比平均进度多剩半天以上的量，可以多用
+        /// 多剩：比平均进度多剩半天以上的量
         case ahead
         /// 正常：和平均进度相差不到半天
         case onTrack
@@ -34,10 +34,10 @@ public struct QuotaPace: Sendable, Equatable {
     /// 离恢复还有几天（大于 0）
     public let daysLeft: Double
 
-    /// 和平均进度差几天的量：正数是富余，负数是超支。一天的量是周额度的 1/7
+    /// 和平均进度差几天的量：正数是多剩，负数是超支。一天的量是周额度的 1/7
     public var days: Double { (remaining - expected) * 7 }
 
-    /// 到恢复前平均每天能用多少（周额度的比例）
+    /// 剩余平摊到恢复前，每天多少（周额度的比例）
     public var dailyBudget: Double { remaining / daysLeft }
 
     /// 到恢复前的速度是平均速度的几倍：1 = 正好，0.5 = 只能用平均速度的一半。
@@ -57,7 +57,7 @@ public struct QuotaPace: Sendable, Equatable {
     /// - 用完的看恢复倒计时就够了；
     /// - 恢复时间已经过了（"可能已恢复"），上次的数字已经作废。
     ///
-    /// 用现在的时间算"应该剩多少"：没再用的号，剩余不变，竖线一天天往左走，富余越来越多，这和实际一致。
+    /// 用现在的时间算"应该剩多少"：没再用的号，剩余不变，竖线一天天往左走，多剩的越来越多，这和实际一致。
     public static func weekly(_ window: QuotaWindow, now: Date) -> QuotaPace? {
         guard window.kind == .weekly, window.status != .exhausted,
               let remaining = window.remainingFraction, let reset = window.reset else { return nil }
@@ -68,21 +68,25 @@ public struct QuotaPace: Sendable, Equatable {
         return QuotaPace(remaining: min(max(remaining, 0), 1), expected: expected, daysLeft: left / 86_400)
     }
 
-    /// 格子里的一行小字："富余 2.6 天"、"节奏正常"、"超支 1.9 天"
+    /// 格子里的一行小字："多剩 2.6 天"、"节奏正常"、"超支 1.9 天"。
+    /// 0.3.1 写的是"富余"，成员看截图会理解成"还有多的可以用"；"多剩"只说比平均进度多剩了多少（2026-12-11）
     public var text: String {
         switch level {
-        case .ahead: "富余 \(Self.dayText(days)) 天"
+        case .ahead: "多剩 \(Self.dayText(days)) 天"
         case .onTrack: "节奏正常"
         case .over, .farOver: "超支 \(Self.dayText(days)) 天"
         }
     }
 
-    /// 鼠标停在格子上时的说明
+    /// 点开格子时的节奏说明。
+    /// 只陈述数字，不劝人多用：用户管理家庭组成员共用的额度，会把截图发给成员看，
+    /// "可以多用一些"、"每天可用 19%"这类话会让成员用得更快（用户反馈，2026-12-11）。
+    /// 超支时的"要省着用"保留，它和用户的目的一致
     public var help: String {
         let first = "按 7 天平均分配，现在应剩 \(Self.percent(expected))，实际剩 \(Self.percent(remaining))。"
-        let budget = "到恢复前平均每天可用 \(Self.percent(dailyBudget))（平均速度是每天 14%）"
+        let budget = "剩余平摊到恢复前是每天 \(Self.percent(dailyBudget))（平均速度是每天 14%）"
         return switch level {
-        case .ahead: first + "\n富余约 \(Self.dayText(days)) 天的量，可以多用一些；\(budget)。"
+        case .ahead: first + "\n比平均进度多剩约 \(Self.dayText(days)) 天的量；\(budget)。"
         case .onTrack: first + "\n和平均进度差不多；\(budget)。"
         case .over, .farOver: first + "\n多用了约 \(Self.dayText(days)) 天的量，要省着用；\(budget)。"
         }
