@@ -77,16 +77,20 @@ public enum QuotaDisplay {
 
     /// 距离恢复还有多久：`2d7h` / `4h23m` / `23m` / `<1m`。已经过了恢复时间就显示"可能已恢复"。
     /// 只是"距离保存的恢复时间还有多久"，额度数值本身不推算。
+    ///
+    /// 四舍五入到显示的最小单位（有天数时到小时，否则到分钟），不是直接舍去零头。
+    /// 网页的恢复时间存成"查询时间 + 5 days, 4 hours"，刚查完几秒就只剩 5 天 3 小时 59 分多；
+    /// 舍去零头会显示 5d3h，比网页上的少 1 小时。四舍五入后刚刷新时和网页一致（2026-12-12 用户发现）。
     public static func countdown(to date: Date, now: Date) -> String {
         let interval = date.timeIntervalSince(now)
         guard interval > 0 else { return "可能已恢复" }
-        let minutes = Int(interval) / 60   // 不足一分钟的部分舍去
-        let days = minutes / 1_440
-        let hours = minutes % 1_440 / 60
-        let remainder = minutes % 60
-        if days > 0 { return "\(days)d\(hours)h" }
-        if hours > 0 { return "\(hours)h\(remainder)m" }
-        if remainder > 0 { return "\(remainder)m" }
+        let minutes = Int((interval / 60).rounded())
+        if minutes >= 1_440 {
+            let hours = Int((interval / 3_600).rounded())
+            return "\(hours / 24)d\(hours % 24)h"
+        }
+        if minutes >= 60 { return "\(minutes / 60)h\(minutes % 60)m" }
+        if minutes > 0 { return "\(minutes)m" }
         return "<1m"
     }
 

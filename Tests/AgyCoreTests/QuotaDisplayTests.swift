@@ -162,11 +162,16 @@ func blockedByTheOtherWindowOfTheGroup(weekly: QuotaWindow.Status, fiveHour: Quo
 // MARK: - 时间
 
 private let countdownCases: [(TimeInterval, String)] = [
-    (2 * 86_400 + 7 * 3_600 + 59 * 60, "2d7h"),   // 不足一小时的部分舍去
+    (2 * 86_400 + 7 * 3_600 + 29 * 60, "2d7h"),   // 有天数时四舍五入到小时
+    (2 * 86_400 + 7 * 3_600 + 31 * 60, "2d8h"),
+    (5 * 86_400 + 4 * 3_600 - 5, "5d4h"),         // 网页写 "5 days, 4 hours"，刚刷新过了几秒
     (86_400, "1d0h"),
-    (4 * 3_600 + 23 * 60 + 30, "4h23m"),
+    (86_400 - 10, "1d0h"),                        // 进位到 24 小时，算作 1 天
+    (3_600 + 58 * 60 - 10, "1h58m"),              // 网页写 "1 hour, 58 minutes"，刚刷新过了几秒
+    (4 * 3_600 + 23 * 60 + 20, "4h23m"),
     (23 * 60, "23m"),
-    (30, "<1m"),
+    (40, "1m"),
+    (20, "<1m"),
     (0, "可能已恢复"),
     (-600, "可能已恢复"),                            // 已经过了恢复时间
 ]
@@ -245,7 +250,7 @@ func showsQueryAge(secondsAgo: TimeInterval, text: String) {
                              reset: ResetTime(date: now.addingTimeInterval(3 * 86_400 + 3 * 3_600 + 60), precision: .approximate))
     let fiveHour = QuotaWindow(kind: .fiveHour, remainingFraction: 1, status: .available, detail: nil, reset: nil)
     let exhausted = QuotaWindow(kind: .weekly, remainingFraction: 0, status: .exhausted, detail: nil,
-                                reset: ResetTime(date: now.addingTimeInterval(2 * 3_600 + 11 * 60 + 30), precision: .exact))
+                                reset: ResetTime(date: now.addingTimeInterval(2 * 3_600 + 11 * 60 + 20), precision: .exact))
     let notApplicable = QuotaWindow(kind: .fiveHour, remainingFraction: nil, status: .notApplicable, detail: nil, reset: nil)
     let snapshot = QuotaSnapshot(email: "alice@example.com", fetchedAt: now, source: .web, plan: "Google AI Ultra",
                                  groups: [QuotaGroup(name: "Gemini Models", windows: [weekly, fiveHour]),
@@ -266,7 +271,7 @@ func showsQueryAge(secondsAgo: TimeInterval, text: String) {
 @Test func summarizesWeeklyBlockedByFiveHour() {
     let weekly = QuotaWindow(kind: .weekly, remainingFraction: 0.41, status: .available, detail: nil, reset: nil)
     let fiveHour = QuotaWindow(kind: .fiveHour, remainingFraction: 0, status: .exhausted, detail: nil,
-                               reset: ResetTime(date: now.addingTimeInterval(2 * 3_600 + 9 * 60 + 30), precision: .approximate))
+                               reset: ResetTime(date: now.addingTimeInterval(2 * 3_600 + 9 * 60 + 20), precision: .approximate))
     let snapshot = QuotaSnapshot(email: "alice@example.com", fetchedAt: now, source: .web, plan: "Google AI Ultra",
                                  groups: [QuotaGroup(name: "Gemini Models", windows: [weekly, fiveHour])])
 
