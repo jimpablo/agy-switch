@@ -29,8 +29,6 @@ private actor FakeChrome: QuotaBrowser {
 
     /// 读不出来的窗口（比如 cua-driver 读这个窗口出错）
     private var unreadable: Set<ChromeWindow> = []
-    /// 接下来几次列窗口会失败
-    private var windowListFailures = 0
 
     private(set) var openedEmails: [String] = []
     private(set) var pressCount = 0
@@ -63,10 +61,6 @@ private actor FakeChrome: QuotaBrowser {
         unreadable = windows
     }
 
-    func failWindowList(times: Int) {
-        windowListFailures = times
-    }
-
     // MARK: QuotaBrowser
 
     func open(_ url: URL, profileEmail: String) async throws {
@@ -83,11 +77,7 @@ private actor FakeChrome: QuotaBrowser {
     }
 
     func windows() async throws -> [ChromeWindow] {
-        if windowListFailures > 0 {
-            windowListFailures -= 1
-            throw CuaDriverError.commandFailed(exitCode: 1, message: "")
-        }
-        return windowTabs.keys.sorted { $0.windowID < $1.windowID }
+        windowTabs.keys.sorted { $0.windowID < $1.windowID }
     }
 
     func state(of window: ChromeWindow) async throws -> ChromeWindowState {
@@ -302,94 +292,11 @@ func findsTheOneNewTab(before: [String], now: [String], selected: Int?, expected
     ]])
 }
 
-// MARK: - 切换账号时关掉 agy 自己打开的登录页
-
-private func makeCloser(_ chrome: FakeChrome) -> ChromeLoginTabCloser {
-    ChromeLoginTabCloser(tabs: ChromeTabs(browser: chrome, sleep: { _ in }, findPolls: 3, findInterval: .zero,
-                                          closeChecks: 3, closeInterval: .zero, skipsUnreadableWindows: true),
-                         titleChecks: 3, titleInterval: .zero, snapshotRetryDelay: .zero)
-}
+// MARK: - 读不出来的窗口
 
 private let otherWindow = ChromeWindow(pid: 1, windowID: 20)
 
-/// agy 在用户的窗口里新开了 Google 登录页：认出来、关掉，用户原来的标签页不动。
-@Test func closesTheLoginTabAgyOpened() async throws {
-    let chrome = FakeChrome(windows: [userWindow: ["Inbox", "Docs"]], openIn: userWindow,
-                            pagesForEachOpen: [[nil]], openedTabTitle: "Sign in - Google Accounts")
-    let closer = makeCloser(chrome)
-
-    let before = try #require(await closer.snapshot())
-    try await chrome.open(WebQuotaProbe.quotaURL, profileEmail: "")   // 模拟 agy 打开登录页
-    #expect(await closer.closeNewLoginTab(since: before))
-    #expect(await chrome.titles(of: userWindow) == ["Inbox", "Docs"])
-}
-
-/// 新多出来的标签页不像 Google 登录页（比如用户恰好自己开了一个）：不关。
-@Test func leavesANonLoginTabOpen() async throws {
-    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]], openIn: userWindow,
-                            pagesForEachOpen: [[nil]], openedTabTitle: "YouTube")
-    let closer = makeCloser(chrome)
-
-    let before = try #require(await closer.snapshot())
-    try await chrome.open(WebQuotaProbe.quotaURL, profileEmail: "")
-    #expect(await !closer.closeNewLoginTab(since: before))
-    #expect(await chrome.pressCount == 0)
-}
-
-/// agy 这次没在 Chrome 里打开（比如默认浏览器不是 Chrome）：什么也不做。
-@Test func doesNothingWhenNoLoginTabAppears() async throws {
-    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]], openIn: userWindow, pagesForEachOpen: [])
-    let closer = makeCloser(chrome)
-
-    let before = try #require(await closer.snapshot())
-    #expect(await !closer.closeNewLoginTab(since: before))
-    #expect(await chrome.pressCount == 0)
-}
-
-/// 别的窗口读不出来：跳过它，照样在用户的窗口里找到并关掉登录页（以前会整个放弃，留下两个登录页）。
-@Test func closesTheLoginTabWhenAnotherWindowCannotBeRead() async throws {
-    let chrome = FakeChrome(windows: [userWindow: ["Inbox", "Docs"], otherWindow: ["Mail"]], openIn: userWindow,
-                            pagesForEachOpen: [[nil]], openedTabTitle: "Sign in - Google Accounts")
-    await chrome.setUnreadable([otherWindow])
-    let closer = makeCloser(chrome)
-
-    let before = try #require(await closer.snapshot())
-    try await chrome.open(WebQuotaProbe.quotaURL, profileEmail: "")
-    #expect(await closer.closeNewLoginTab(since: before))
-    #expect(await chrome.titles(of: userWindow) == ["Inbox", "Docs"])
-    #expect(await chrome.titles(of: otherWindow) == ["Mail"])
-}
-
-/// 记下标签页时读不出来的窗口，之后读得出来了也不在里面找：不知道它原来有哪些标签页，
-/// 它原有的标签页（哪怕是用户自己开着的 Google 登录页）不能被当成新的。
-@Test func neverClosesATabInAWindowThatWasUnreadableBefore() async throws {
-    let chrome = FakeChrome(windows: [userWindow: ["Inbox"], otherWindow: ["Sign in - Google Accounts"]],
-                            openIn: userWindow, pagesForEachOpen: [])   // agy 这次什么都没打开
-    await chrome.setUnreadable([otherWindow])
-    let closer = makeCloser(chrome)
-
-    let before = try #require(await closer.snapshot())
-    await chrome.setUnreadable([])
-    #expect(await !closer.closeNewLoginTab(since: before))
-    #expect(await chrome.pressCount == 0)
-}
-
-/// 连窗口都列不出来：隔一会儿再试一次。
-@Test func snapshotRetriesWhenChromeWindowsCannotBeListed() async throws {
-    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]], openIn: userWindow,
-                            pagesForEachOpen: [[nil]], openedTabTitle: "Sign in - Google Accounts")
-    await chrome.failWindowList(times: 1)
-    let closer = makeCloser(chrome)
-
-    let before = try #require(await closer.snapshot())
-    try await chrome.open(WebQuotaProbe.quotaURL, profileEmail: "")
-    #expect(await closer.closeNewLoginTab(since: before))
-
-    await chrome.failWindowList(times: 2)
-    #expect(await closer.snapshot() == nil)
-}
-
-/// 查额度不跳过读不出来的窗口：报错让用户知道，不当成"没找到"。
+/// 有窗口读不出来：报错让用户知道（比如 CuaDriver.app 没在运行），不当成"没找到"。
 @Test func quotaProbeReportsAnUnreadableWindow() async throws {
     let chrome = FakeChrome(windows: [userWindow: ["Inbox"], otherWindow: ["Mail"]], openIn: userWindow,
                             pagesForEachOpen: [[nil]])
@@ -399,16 +306,4 @@ private let otherWindow = ChromeWindow(pid: 1, windowID: 20)
         try await makeProbe(chrome).fetch(email: "alice@example.com")
     }
     #expect(await chrome.openedEmails.isEmpty)
-}
-
-@Test(arguments: [
-    ("Sign in - Google Accounts", true),
-    ("登录 - Google 账号", true),
-    ("accounts.google.com/o/oauth2/auth?client_id=x", true),
-    ("Google", false),           // Google 首页
-    ("Inbox - Gmail", false),
-    ("Antigravity", false),
-])
-func recognizesGoogleSignInTitles(title: String, expected: Bool) {
-    #expect(ChromeLoginTabCloser.looksLikeGoogleSignIn(title: title) == expected)
 }

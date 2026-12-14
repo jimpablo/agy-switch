@@ -147,7 +147,6 @@ Sources/AgyCore/            核心逻辑（Swift Package，不依赖界面，可
   AgyStatusProbe.swift      本地 agy 查询流程（4.3）；在后台等 agy 退出（AgyProcesses）
   AgyLeftovers.swift        结束以前留下的 agy，删除残留的临时文件夹（4.3 第 6 步）
   AgyLogin.swift            运行 `agy login --no-browser` 并解析输出
-  LoginTabCloser.swift      关闭 agy 自行打开的登录页（8.1）
   AccountSwitch.swift       切换账号和登录添加的流程；检查冲突程序（RunningAgy）
   Dashboard.swift           看板的视图模型：账号、快照、当前账号、刷新规则
   QuotaDisplay.swift        显示格式：百分比、倒计时、错误信息、复制用的摘要、表头汇总

@@ -71,7 +71,6 @@ Releases are DMGs on GitHub Releases (no Homebrew yet, DESIGN §9). The version 
     - Login (default) uses `AccountSwitch(target: nil)`. It switches the login, so the account becomes current and is queried through agy. The user pastes the link into that account's Chrome profile (the email isn't known yet, so the app can't open the profile itself).
     - Manual email entry doesn't switch. The account is queried through the web, so Chrome needs a profile signed in to that email.
   - `SwitchSheet` and `AddAccountSheet` share `LoginFlowView` and `LoginFlowButtons`.
-  - Closing agy's login tab skips Chrome windows it can't read (`ChromeTabs.skipsUnreadableWindows`; the quota probe stays strict). A window unreadable in the snapshot is never searched later, so its old tabs can't look new.
   - `Logger.switching` (`Log.swift`) writes notice-level switch steps to the system log. Never log emails, auth codes, links or tab titles. Read with `/usr/bin/log show --last 1h --predicate 'subsystem == "io.github.jimpablo.AgySwitch"'` (zsh's builtin `log` shadows it).
   - The current account is stored in `current.json`. It is set by a login through this tool, and corrected from agy's statusLine `email` (DESIGN §8.3).
 - App (`App/AgySwitch/`): `DashboardView`, `AccountRow`, `SwitchSheet` (+ `LoginFlowView`), `AddAccountSheet`.

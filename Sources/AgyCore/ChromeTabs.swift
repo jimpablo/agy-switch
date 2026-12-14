@@ -1,18 +1,12 @@
 import Foundation
-import os
 
-// 在 Chrome 里认出"新多出来的那个标签页"，并且只关它。两处共用：
-// - 查额度（WebQuotaProbe）：关掉自己打开的额度页；
-// - 切换账号（ChromeLoginTabCloser）：关掉 agy 自己在别的 profile 里打开的登录页。
+// 查额度（WebQuotaProbe）时，在 Chrome 里认出自己打开的那个新标签页，并且只关它。
 // 宁可认不出、不关，也不能关错用户的标签页（DESIGN §2）。
 
 /// 打开前记下的标签页。
 struct TabSnapshot: Sendable {
     /// 每个窗口的标签页标题
     var titles: [ChromeWindow: [String]] = [:]
-    /// 读不出来、跳过了的窗口（只有 skipsUnreadableWindows 时才有）。
-    /// 不知道它原来有哪些标签页，之后也不在它里面找：否则它原有的标签页会被当成新的
-    var skipped: Set<ChromeWindow> = []
 }
 
 /// 新多出来的那个标签页。
@@ -51,22 +45,13 @@ struct ChromeTabs: Sendable {
     /// 确认已关闭：最多读几次、间隔多久
     var closeChecks: Int
     var closeInterval: Duration
-    /// 个别窗口读不出来时跳过这个窗口，不整体失败。切换账号时关登录页用：
-    /// 一个窗口读不出来就全部放弃的话，agy 的登录页留着，再打开目标账号的，用户就看到两个（DESIGN §8.1）。
-    /// 查额度不跳过：读不出来就报错，让用户知道（比如 CuaDriver.app 没在运行）。
-    var skipsUnreadableWindows = false
 
     /// 记下每个窗口现在的标签页标题。之后才认得出哪个是新的。
+    /// 有窗口读不出来就报错，让用户知道（比如 CuaDriver.app 没在运行）。
     func snapshot() async throws -> TabSnapshot {
         var snapshot = TabSnapshot()
         for window in try await browser.windows() {
-            do {
-                snapshot.titles[window] = try await state(of: window)?.tabs.map(\.title)
-            } catch {
-                guard skipsUnreadableWindows else { throw error }
-                Logger.switching.notice("Skipped a Chrome window that could not be read: \(Self.describe(error), privacy: .public)")
-                snapshot.skipped.insert(window)
-            }
+            snapshot.titles[window] = try await state(of: window)?.tabs.map(\.title)
         }
         return snapshot
     }
@@ -75,24 +60,8 @@ struct ChromeTabs: Sendable {
     func findNewTab(since before: TabSnapshot) async throws -> NewTab {
         for poll in 0..<findPolls {
             if poll > 0 { try await sleep(findInterval) }
-            let windows: [ChromeWindow]
-            do {
-                windows = try await browser.windows()
-            } catch {
-                guard skipsUnreadableWindows else { throw error }
-                Logger.switching.notice("Could not list Chrome windows: \(Self.describe(error), privacy: .public)")
-                continue
-            }
-            for window in windows where !before.skipped.contains(window) {
-                let read: ChromeWindowState?
-                do {
-                    read = try await state(of: window)
-                } catch {
-                    guard skipsUnreadableWindows else { throw error }
-                    Logger.switching.notice("Skipped a Chrome window that could not be read: \(Self.describe(error), privacy: .public)")
-                    continue
-                }
-                guard let tabs = read?.tabs else { continue }
+            for window in try await browser.windows() {
+                guard let tabs = try await state(of: window)?.tabs else { continue }
                 let titlesBefore = before.titles[window] ?? []   // 新窗口：之前没有标签页
                 if let index = Self.newTabIndex(before: titlesBefore, now: tabs) {
                     return NewTab(window: window, index: index, countBefore: titlesBefore.count,
@@ -160,17 +129,6 @@ struct ChromeTabs: Sendable {
             return try await browser.state(of: window)
         } catch CuaDriverError.toolError(code: "window_id_not_found") {
             return nil
-        }
-    }
-
-    /// 写进日志的错误种类。不写 cua-driver 的 stderr 原文：里面可能有窗口标题之类的内容
-    static func describe(_ error: any Error) -> String {
-        switch error {
-        case CuaDriverError.toolError(let code): "cua-driver error \(code)"
-        case CuaDriverError.commandFailed(let exitCode, _): "cua-driver exited with \(exitCode)"
-        case CuaDriverError.invalidResponse: "unexpected cua-driver output"
-        case CuaDriverError.notInstalled: "cua-driver not installed"
-        default: String(describing: type(of: error))
         }
     }
 }
