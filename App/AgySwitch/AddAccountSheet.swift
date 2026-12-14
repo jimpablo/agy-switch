@@ -56,7 +56,7 @@ struct AddAccountSheet: View {
         }
         .padding(20)
         .frame(width: 500)
-        // 登录要等用户点"开始登录"（agy 会自己打开浏览器）；切到"手动添加"就关掉已经开始的登录
+        // 登录要等用户点"开始登录"；切到"手动添加"就关掉已经开始的登录
         .task(id: method) {
             if method == .manual { await flow.cancel() }
         }

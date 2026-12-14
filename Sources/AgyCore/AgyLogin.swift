@@ -1,8 +1,12 @@
 import Foundation
+import os
 
 // 切换账号 = 用官方流程重新登录一次（DESIGN §8.1）。
 //
-// `agy acp --login` 先打印登录链接，然后从标准输入读授权码；成功时输出 `Logged in as <邮箱>.`。
+// `agy login --no-browser` 先打印登录链接，然后从标准输入读授权码；成功时输出 `Signed in as <邮箱>.`。
+// --no-browser 是官方参数：agy 不自己打开浏览器，链接由本工具在目标账号的 Chrome profile 里打开。
+// 以前用的 `agy acp --login` 从 agy 1.5.30 起不能用了：Antigravity.app 登录过（"unified Google session"）后，
+// 它直接报错，让用户改用 `agy login`（DESIGN §10.6）。
 // 链接里的 code_challenge 只对生成它的那个进程有效，所以进程要一直开着，直到用户粘贴授权码。
 // 授权码只在内存里经过一次：写进 agy 的标准输入，不保存、不打印、不写日志（DESIGN §2）。
 
@@ -17,7 +21,7 @@ public enum LoginError: Error, Equatable, Sendable {
     case cancelled
 }
 
-/// 一次登录：对应一个还开着、等授权码的 agy acp --login 进程。
+/// 一次登录：对应一个还开着、等授权码的 agy login 进程。
 public protocol LoginSession: Sendable {
     /// 这一轮的登录链接（只对这个进程有效）
     var url: URL { get }
@@ -27,7 +31,7 @@ public protocol LoginSession: Sendable {
     func cancel() async
 }
 
-/// agy acp --login 输出的解析（纯函数）。
+/// agy login 输出的解析（纯函数）。
 enum AgyLoginOutput {
     /// 登录链接。要求链接后面已经有换行或空格，免得只读到半个链接。
     static func loginURL(in output: String) -> URL? {
@@ -35,18 +39,25 @@ enum AgyLoginOutput {
         return URL(string: String(match.1))
     }
 
-    /// 成功时的 `Logged in as <邮箱>.`
-    static func loggedInEmail(in output: String) -> String? {
-        let prefix = "Logged in as "
-        for line in lines(of: output) where line.hasPrefix(prefix) && line.hasSuffix(".") {
-            return String(line.dropFirst(prefix.count).dropLast())
+    /// 登录上的邮箱。两种写法：
+    /// - 登录成功：`Signed in as <邮箱>.`
+    /// - `agy login --status`：`Signed in as <邮箱> (Google OAuth).`（2026-12-14 实测 agy 1.5.30）
+    static func signedInEmail(in output: String) -> String? {
+        let prefix = "Signed in as "
+        for line in lines(of: output) where line.hasPrefix(prefix) {
+            // 邮箱后面紧跟句号，或者一个空格再接括号里的登录方式
+            guard let word = line.dropFirst(prefix.count).split(separator: " ").first else { continue }
+            let email = word.hasSuffix(".") ? word.dropLast() : word
+            if email.contains("@") { return String(email) }
         }
         return nil
     }
 
-    /// 失败原因：agy 最后说的一句话。例如 `couldn't log in: token exchange failed: …`
+    /// 失败原因：agy 最后说的一句话，去掉开头的 `Error: `。例如 `couldn't log in: token exchange failed: …`
     static func failureReason(in output: String) -> String? {
-        lines(of: output).last
+        guard let last = lines(of: output).last else { return nil }
+        let prefix = "Error: "
+        return last.hasPrefix(prefix) ? String(last.dropFirst(prefix.count)) : last
     }
 
     private static func lines(of output: String) -> [String] {
@@ -56,7 +67,7 @@ enum AgyLoginOutput {
     }
 }
 
-/// 真实实现：启动 agy acp --login。
+/// 真实实现：启动 agy login --no-browser。
 public struct AgyLogin: Sendable {
     let executable: String
     /// 等登录链接出现的最长时间
@@ -94,9 +105,10 @@ final class OutputBuffer: @unchecked Sendable {
     var isFinished: Bool { lock.withLock { finished } }
 }
 
-/// 一个开着的 agy acp --login 进程。
+/// 一个开着的 agy login --no-browser 进程。
 final class AgyLoginProcess: LoginSession, @unchecked Sendable {
     let url: URL
+    private let executable: String
     private let process: Process
     private let input: FileHandle
     private let output: OutputBuffer
@@ -105,8 +117,10 @@ final class AgyLoginProcess: LoginSession, @unchecked Sendable {
     private let lock = NSLock()
     private var inputClosed = false
 
-    private init(url: URL, process: Process, input: FileHandle, output: OutputBuffer, exitStatus: Task<Int32, Never>) {
+    private init(url: URL, executable: String, process: Process, input: FileHandle, output: OutputBuffer,
+                 exitStatus: Task<Int32, Never>) {
         self.url = url
+        self.executable = executable
         self.process = process
         self.input = input
         self.output = output
@@ -129,7 +143,7 @@ final class AgyLoginProcess: LoginSession, @unchecked Sendable {
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = ["acp", "--login"]
+        process.arguments = ["login", "--no-browser"]
         let inputPipe = Pipe()
         let outputPipe = Pipe()
         process.standardInput = inputPipe
@@ -171,8 +185,8 @@ final class AgyLoginProcess: LoginSession, @unchecked Sendable {
         let deadline = ContinuousClock.now.advanced(by: urlTimeout)
         while true {
             if let url = AgyLoginOutput.loginURL(in: output.text) {
-                return AgyLoginProcess(url: url, process: process, input: inputPipe.fileHandleForWriting,
-                                       output: output, exitStatus: exitStatus)
+                return AgyLoginProcess(url: url, executable: executable, process: process,
+                                       input: inputPipe.fileHandleForWriting, output: output, exitStatus: exitStatus)
             }
             if output.isFinished {
                 // 没打印链接就退出了
@@ -195,10 +209,25 @@ final class AgyLoginProcess: LoginSession, @unchecked Sendable {
 
         let exitCode = await waitForExit(timeout: .seconds(60))
         let text = output.text
-        if exitCode == 0, let email = AgyLoginOutput.loggedInEmail(in: text) {
-            return email
+        if exitCode == 0 {
+            if let email = AgyLoginOutput.signedInEmail(in: text) {
+                Logger.switching.notice("Read the email from agy's success line")
+                return email
+            }
+            // 成功了，但那句话里没认出邮箱（agy 改了措辞）：问 agy 现在登录的是谁
+            if let email = await statusEmail() {
+                Logger.switching.notice("agy's success line had no email; read it from agy login --status")
+                return email
+            }
         }
         throw LoginError.failed(AgyLoginOutput.failureReason(in: text) ?? "agy 退出码 \(exitCode)")
+    }
+
+    /// `agy login --status`：不到 1 秒，只读不改（DESIGN §10.6）。
+    private func statusEmail() async -> String? {
+        guard let result = try? await ProcessRunner(timeout: .seconds(10)).run(executable, ["login", "--status"]),
+              result.exitCode == 0 else { return nil }
+        return AgyLoginOutput.signedInEmail(in: String(decoding: result.stdout, as: UTF8.self))
     }
 
     func cancel() async {

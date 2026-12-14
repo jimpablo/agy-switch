@@ -37,10 +37,9 @@ AgySwitch 面向同时拥有多个 Google AI Ultra 账号的用户，提供两�
 - 读取页面时只看网页内容区，不读菜单、书签、历史记录或 profile 名称。
 - 不点击页面上的任何控件，包括页面自带的刷新按钮。对页面的操作只有三步：打开、读取、关闭自己打开的标签页。
   - 关闭时使用该标签页在标签栏上的关闭按钮，不使用 ⌘W。
-  - 切换账号时，本工具启动的 agy 为这次登录打开的登录页也属于"自己的标签页"。只读取它的标签栏信息，不读取页面内容，按同样的规则确认后才关闭（见 8.1）。
 - 每次切换都由用户在界面上发起，并由用户在浏览器中点击"允许"。没有自动轮换。
 - 授权码只在内存中转交一次，不记录、不保存、不回显。
-- 不规避 agy 的官方行为。例如 `agy acp --login` 会自行打开浏览器，本工具不做拦截。
+- 不规避 agy 的官方行为。登录只用 agy 官方提供的命令和参数（`agy login --no-browser`，8.1），不删改 agy 的文件来绕过它的检查。
 - 不把脱敏后的链接（参数被替换为"…"）作为可点击链接展示。
 - 仓库和测试数据只使用 `@example.com` 邮箱。
 
@@ -147,7 +146,7 @@ Sources/AgyCore/            核心逻辑（Swift Package，不依赖界面，可
   AgyStatus.swift           statusLine JSON → 邮箱和额度（纯函数）
   AgyStatusProbe.swift      本地 agy 查询流程（4.3）；在后台等 agy 退出（AgyProcesses）
   AgyLeftovers.swift        结束以前留下的 agy，删除残留的临时文件夹（4.3 第 6 步）
-  AgyLogin.swift            运行 `agy acp --login` 并解析输出
+  AgyLogin.swift            运行 `agy login --no-browser` 并解析输出
   LoginTabCloser.swift      关闭 agy 自行打开的登录页（8.1）
   AccountSwitch.swift       切换账号和登录添加的流程；检查冲突程序（RunningAgy）
   Dashboard.swift           看板的视图模型：账号、快照、当前账号、刷新规则
@@ -347,32 +346,31 @@ scripts/
 
 添加账号和切换账号共用一套登录流程：添加账号即首次登录该账号，切换账号即登录一个已登记的账号。
 
-1. 用户点击"开始登录"后才启动。agy 1.5.21 起，`acp --login` 启动后会自行在默认浏览器中打开登录页，因此不在打开窗口时立即启动。
+1. 用户点击"开始登录"后才启动。切换时接下来会把 Chrome 切到前台，因此不在打开窗口时立即启动。
 2. 检查冲突：
    - 正在确认当前账号时（例如回到 App 时的确认），等它完成再继续。App 不在前台时，点击"开始登录"本身就会先把 App 切到前台、触发这次确认，不能因此提示"正在刷新"（2026-12-05 实测）；
    - 本工具正在刷新时，提示稍后再试；
    - 不在刷新时立即取得"切换中"的锁，再检查在运行的程序。持有锁期间不会开始新的刷新或确认，它们启动的 agy 也就不会被误报为"agy 命令行"。发现冲突时交还锁；
    - Antigravity.app（bundle ID `com.google.antigravity`）或 `agy` 进程正在运行时，请用户先退出。它们与本工具共用一份登录，继续运行可能沿用甚至写回旧账号。此时只提供"重新检测"和"取消"。
      - agy 自己的后台更新程序（参数含 `--bg-updater`）不算：它几分钟内自己退出，用户也找不到它（§10.6）。
-3. 切换时先记录 Chrome 的标签页，然后启动 `agy acp --login` 并保持运行。登录链接中的 PKCE challenge 只对生成它的进程有效。
+3. 启动 `agy login --no-browser` 并保持运行。登录链接中的 PKCE challenge 只对生成它的进程有效。
+   - `--no-browser` 是 agy 的官方参数：只打印链接、等待粘贴授权码，不自己打开浏览器。agy 没有选择 profile 的参数，自己打开的话多半落在最近使用的 profile 里。
+   - 以前用的 `agy acp --login` 自行打开浏览器，本工具再关掉它的标签页、改在目标 profile 中打开。agy 1.5.30 起，Antigravity.app 登录过后它直接报错（§10.6），于是改用 `agy login`，关标签页这一步也随之去掉。
 4. 从输出中取出登录链接。
-   - 切换时：先关闭 agy 在最近使用的 profile 中打开的登录页，再在目标账号的 profile 中打开链接并切到前台。界面另提供"重新打开"和"复制链接"。
-     - 关闭条件：新增标签页的位置和数量与记录一致，标题像 Google 登录页（`Sign in - Google Accounts`、`登录 - Google 账号`，或加载中的 `accounts.google.com/…`）。
-     - 无法确认时不关闭，提示用户自行关闭。默认浏览器不是 Chrome、或 CuaDriver.app 未运行时同样不关闭。
-     - 记下标签页、寻找新标签页时，个别窗口读不出来就跳过这个窗口，不整体放弃。记下时就读不出来的窗口，之后也不在里面找：不知道它原来有哪些标签页，它原有的标签页不能被当成新的。连窗口都列不出来时，隔 0.3 秒再试一次。查额度（§4.1）不跳过，读不出来就报错。
-     - 每一步的结果以 notice 级别写入系统日志（subsystem `io.github.jimpablo.AgySwitch`，category `switch`）：记下了几个窗口、跳过几个、多久找到 agy 的登录页、是否关掉、何时打开目标账号的登录页。不记邮箱、授权码、链接和标签页标题。查看：`/usr/bin/log show --last 1h --predicate 'subsystem == "io.github.jimpablo.AgySwitch"'`。
+   - 切换时：在目标账号的 profile 中打开链接并切到前台。界面另提供"重新打开"和"复制链接"。
+     - 每一步以 notice 级别写入系统日志（subsystem `io.github.jimpablo.AgySwitch`，category `switch`）：agy 何时给出链接、是否打开了目标账号的登录页。不记邮箱、授权码和链接。查看：`/usr/bin/log show --last 1h --predicate 'subsystem == "io.github.jimpablo.AgySwitch"'`。
    - 添加时：还不知道是哪个账号，只提供"复制链接"，由用户粘贴到对应的 profile 中打开。
 5. 用户在浏览器中选择账号、点击"允许"，在回调页复制授权码，粘贴回 App。授权码写入 agy 的 stdin 后，输入框立即清空。
 6. 根据退出码和输出判断结果：
 
    | 结果 | 退出码 | 输出 |
    |---|---|---|
-   | 成功 | 0 | `Logged in as <邮箱>.` |
-   | 取消（未输入授权码） | 1 | `login cancelled: no authorization code was entered` |
-   | 授权码错误或过期 | 1 | `couldn't log in: token exchange failed: …` |
+   | 成功 | 0 | `Signed in as <邮箱>.` |
+   | 取消（未输入授权码） | 1 | `Error: login cancelled: no authorization code was entered` |
+   | 授权码错误或过期 | 1 | `Error: couldn't log in: token exchange failed: …` |
 
-   成功时直接覆盖旧的登录，不需要先登出。失败时旧的登录保持不变，可以直接重试。
-7. 成功后，以 `Logged in as` 中的邮箱为准记为当前账号；新邮箱自动加入账号表。从某一行发起切换、但登录的不是该账号时，明确提示用户。
+   成功时直接覆盖旧的登录，不需要先登出。失败时旧的登录保持不变，可以直接重试。界面显示失败原因时去掉开头的 `Error: `。
+7. 成功后，以 `Signed in as` 中的邮箱为准记为当前账号；新邮箱自动加入账号表。退出码为 0 但认不出邮箱时（agy 改了措辞），运行 `agy login --status` 取邮箱。从某一行发起切换、但登录的不是该账号时，明确提示用户。
 
 关闭窗口即取消：关闭 agy 的 stdin，agy 输出 `login cancelled` 后退出。
 
@@ -390,7 +388,7 @@ scripts/
 
 ### 8.3 确认当前登录的账号
 
-- 当前账号保存在 `current.json`，有两个来源：通过本工具登录成功时输出的 `Logged in as`，以及 agy statusLine 中的 `email`。
+- 当前账号保存在 `current.json`，有两个来源：通过本工具登录成功时输出的 `Signed in as`，以及 agy statusLine 中的 `email`。
 - App 启动时向 agy 确认一次，只看邮箱。用户可能在本工具之外登录过其他账号（终端里的 agy、Antigravity.app）。
 - 之后每次回到 App（App 变为活动状态）时再确认一次，因为用户可能刚在别处换了号。30 秒内确认过（包括刷新当前账号时顺带确认的）就跳过，避免来回切换窗口时反复启动 agy。
 - 刷新当前账号时，邮箱和额度一起返回。邮箱与记录不一致时，更正当前账号，额度记到实际登录的账号上，被点击的账号改用网页查询。
@@ -475,7 +473,7 @@ scripts/
 
 ## 10. 实测记录
 
-开发过程中验证过的外部行为。测试环境：macOS 27、Chrome 158、cua-driver 0.69.0、agy 1.5.20–1.5.25、Antigravity.app 2.36.0。
+开发过程中验证过的外部行为。测试环境：macOS 27、Chrome 158、cua-driver 0.69.0、agy 1.5.20–1.5.30、Antigravity.app 2.36.0–2.40.0。
 
 ### 10.1 Chrome 与 `--profile-email`
 
@@ -570,6 +568,18 @@ scripts/
 
 ### 10.6 登录与登出
 
+现在用的 `agy login --no-browser`（2026-12-14 实测 agy 1.5.30、Antigravity.app 2.40.0）：
+
+- 当天上午在 Antigravity.app 中登录后，`~/.gemini/` 下多了一个空文件 `antigravity-unified-session`（"unified Google session" 的标记，Antigravity.app 的日志写着 `Unified sign-in chose "g1-ultra-tier"`）。此后 `agy acp --login` 不打印链接，直接输出 `Error: unified Google session is active; run 'agy login' to sign in again`，退出码 1。本工具当时的切换因此失败。不删这个文件来绕过（§2）。
+- agy 1.5.28 起有顶层的 `agy login`（参数 `--no-browser`、`--status`）和 `agy logout`。
+- `agy login --no-browser` 的输出：先是 `Open this URL in a browser to sign in with Google:`，空一行后是缩进两格的链接，再空一行是 `Paste the authorization code (or full callback URL) and press Enter:`，然后等待输入。不打开浏览器。链接和 `acp --login` 的一样：`accounts.google.com/o/oauth2/auth`，带 `prompt=consent`，回调地址 `https://antigravity.google/oauth-callback`。
+- 不输入授权码（EOF）：输出 `Error: login cancelled: no authorization code was entered`，退出码 1，原来的登录不变。
+- `agy login --status`：约 0.9 秒，不写日志文件。已登录时输出 `Signed in as <邮箱> (Google OAuth).`，退出码 0；按帮助说明，未登录时退出码 1。
+- 同日用本工具（改用 `agy login --no-browser` 后的 Debug 版）切换成功：在目标账号的 profile 中授权、粘贴授权码，之后 `agy login --status` 显示目标账号。`antigravity-unified-session` 一直在，没有变化：有这个标记时 `agy login` 照常可以换号。`agy login` 不在 agy 的日志文件夹中写日志。
+- 成功时 agy 打印的那一句没有直接看到，按 agy 程序中的字符串推断为 `Signed in as <邮箱>.`。退出码为 0 但认不出邮箱时，改用 `--status` 取邮箱（8.1 第 7 步）。系统日志会写明这次走的是哪一种（`Read the email from agy's success line` 或 `… read it from agy login --status`），下次切换后据此确认。
+
+以下是 v0.3.3 及以前使用的 `agy acp --login`：
+
 - `agy acp --login` 的输出：stdout 先输出 `Open this link in a browser to log in with Google:`，空一行后是缩进两格的链接，再空一行是 `Then paste the authorization code, or the full URL of the page you land on, and press Enter:`，然后等待输入。stderr 为空。
 - 链接为 `accounts.google.com/o/oauth2/auth`，带 `prompt=consent`，回调地址为 `https://antigravity.google/oauth-callback`。回调页有"复制授权码"按钮。
 - agy 1.5.21 起，`acp --login` 打印链接后约 0.02 秒，会通过 PATH 中的 `open` 在默认浏览器中打开链接。它不读取 `BROWSER` 环境变量，也没有选择 profile 的参数。
@@ -582,7 +592,7 @@ scripts/
   | 在 B 账号的 profile 中授权，粘贴正确的授权码 | `Logged in as <B>.` | 0 | B |
 
 - CLI 登录后，Antigravity.app 的设置页显示同一个邮箱：两者共用一份登录。
-- 2026-12-04 一次切换后，目标账号的窗口里有两个登录页：用户用过的在前，没动过的在后。2026-12-05 实测没有复现（agy 的登录页开在别的窗口，被认出并关掉）。可能的经过：没读出 Chrome 的标签栏（当时任何一个窗口读失败都会整体放弃），或者 agy 的页面在约 1.5 秒的查找时间之后才出现；于是我们的页面先打开，agy 的页面随后落进刚用过的目标账号窗口。当时没有日志，无法证实，因此加了 §8.1 第 4 步的跳过和系统日志。
+- 2026-12-04 一次切换后，目标账号的窗口里有两个登录页：用户用过的在前，没动过的在后。2026-12-05 实测没有复现（agy 的登录页开在别的窗口，被认出并关掉）。可能的经过：没读出 Chrome 的标签栏（当时任何一个窗口读失败都会整体放弃），或者 agy 的页面在约 1.5 秒的查找时间之后才出现；于是我们的页面先打开，agy 的页面随后落进刚用过的目标账号窗口。当时没有日志，无法证实，因此当时加了读不出的窗口就跳过、以及系统日志。现在 agy 不再自己打开登录页，关标签页这一步已经去掉，这个问题也就不存在了。
 - agy 会话退出后，会在后台启动更新程序 `agy --bg-updater --app_data_dir=antigravity-cli --gemini_dir=.gemini`（父进程为 launchd），约 2 分钟后自己退出（2026-12-05 实测 113 秒）。它把新版本下载到 `~/.local/bin/.new.tar.gz`；下次启动 agy 时，旧程序改名为 `agy.<数字>.old`，换上新版本（同日从 1.5.24 更新到 1.5.25）。冲突检查原来只看进程名，把它误报为"agy 命令行"。
 - 终端中输入的授权码不会出现在 agy 的输出中。
 - 交互模式中的 `/logout` 立即清除凭据，没有二次确认。ACP 的 `logout`（`initialize` 之后发送）返回 `{"result":{}}`，同样立即清除。

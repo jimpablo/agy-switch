@@ -48,33 +48,16 @@ private actor FakeWorld {
     func record(_ event: String) { events.append(event) }
 }
 
-/// 假的"关掉 agy 打开的登录页"：只记下被调用的顺序。
-private struct FakeLoginTabs: LoginTabClosing {
-    let world: FakeWorld
-    var closes = true
-
-    func snapshot() async -> LoginTabSnapshot? {
-        await world.record("snapshot")
-        return LoginTabSnapshot(tabs: TabSnapshot())
-    }
-
-    func closeNewLoginTab(since snapshot: LoginTabSnapshot) async -> Bool {
-        await world.record("closeAgyTab")
-        return closes
-    }
-}
-
 @MainActor
 private func makeSwitch(to target: String?, session: FakeSession, world: FakeWorld,
-                        dashboard: Dashboard, loginTabs: (any LoginTabClosing)? = nil) -> AccountSwitch {
+                        dashboard: Dashboard) -> AccountSwitch {
     AccountSwitch(target: target, dashboard: dashboard, environment: SwitchEnvironment(
         runningApps: { await world.running },
         startLogin: {
             await world.startLogin()
             return session
         },
-        openInChrome: { url, email in await world.open(url, email) },
-        loginTabs: loginTabs))
+        openInChrome: { url, email in await world.open(url, email) }))
 }
 
 @MainActor
@@ -158,7 +141,7 @@ private struct NoFetcher: QuotaFetching {
     #expect(await world.loginsStarted == 2)
 }
 
-/// agy 一启动就会自己打开浏览器：所以不自动开始，等用户点"开始登录"。取消后回到这一步。
+/// 切换时接下来会把 Chrome 切到前台：所以不自动开始，等用户点"开始登录"。取消后回到这一步。
 @MainActor
 @Test func waitsForUserToStart() async throws {
     let (dashboard, data) = makeDashboard()
@@ -392,51 +375,35 @@ private struct ExitingAgy: AgyStatusReading {
     #expect(flow.quotaOutcome == nil)
 }
 
-/// 切换：启动 agy 之前记下标签页，agy 打开后先关掉它的登录页，再在目标账号的 profile 里打开。
+/// 切换：agy 打印出链接后（它自己不打开浏览器），在目标账号的 profile 里打开。
 @MainActor
-@Test func switchClosesAgysTabThenOpensTarget() async throws {
+@Test func switchOpensTheLinkInTheTargetProfile() async throws {
     let (dashboard, data) = makeDashboard()
     defer { try? FileManager.default.removeItem(at: data.directory) }
     let world = FakeWorld()
     let flow = makeSwitch(to: "bob@example.com", session: FakeSession(.success("bob@example.com")), world: world,
-                          dashboard: dashboard, loginTabs: FakeLoginTabs(world: world))
+                          dashboard: dashboard)
 
     await flow.start()
 
-    #expect(await world.events == ["snapshot", "startLogin", "closeAgyTab", "open"])
-    #expect(flow.closedAgyTab)
+    #expect(await world.events == ["startLogin", "open"])
+    #expect(await world.opened == ["bob@example.com \(loginURL.absoluteString)"])
     #expect(flow.step == .waitingForCode(loginURL))
 }
 
-/// 没关掉（认不准）也照样往下走，只是提示用户自己关。
+/// 添加账号：不知道是哪个号，什么也不打开，由用户复制链接。
 @MainActor
-@Test func switchGoesOnWhenAgysTabStaysOpen() async throws {
-    let (dashboard, data) = makeDashboard()
-    defer { try? FileManager.default.removeItem(at: data.directory) }
-    let world = FakeWorld()
-    let flow = makeSwitch(to: "bob@example.com", session: FakeSession(.success("bob@example.com")), world: world,
-                          dashboard: dashboard, loginTabs: FakeLoginTabs(world: world, closes: false))
-
-    await flow.start()
-
-    #expect(!flow.closedAgyTab)
-    #expect(await world.opened.count == 1)
-    #expect(flow.step == .waitingForCode(loginURL))
-}
-
-/// 添加账号：不知道是哪个号，agy 打开的那个就是要用的，不关。
-@MainActor
-@Test func addingKeepsAgysTab() async throws {
+@Test func addingOpensNothing() async throws {
     let (dashboard, data) = makeDashboard()
     defer { try? FileManager.default.removeItem(at: data.directory) }
     let world = FakeWorld()
     let flow = makeSwitch(to: nil, session: FakeSession(.success("carol@example.com")), world: world,
-                          dashboard: dashboard, loginTabs: FakeLoginTabs(world: world))
+                          dashboard: dashboard)
 
     await flow.start()
 
     #expect(await world.events == ["startLogin"])
-    #expect(!flow.closedAgyTab)
+    #expect(flow.step == .waitingForCode(loginURL))
 }
 
 /// 读取要等 open() 之后才返回的闸门（模拟 agy 确认账号要几秒），并记下读了几次。

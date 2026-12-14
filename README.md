@@ -55,7 +55,7 @@ AgySwitch 在一个窗口里显示你每个 Ultra 账号的额度：Gemini 和 C
 
 - macOS 26 或更新
 - Google Chrome，每个账号各有一个 profile，并已登录对应账号。额度页需要是英文界面
-- [agy 命令行](https://antigravity.google/docs/cli)
+- [agy 命令行](https://antigravity.google/docs/cli) 1.5.28 或更新（切换账号要用 `agy login`）
 - [cua-driver](https://github.com/trycua/cua)，用来读取页面文字。CuaDriver.app 需要保持运行，并获得辅助功能权限
 
 从 [Releases](../../releases/latest) 下载 DMG，把 AgySwitch 拖进"应用程序"文件夹。

@@ -63,7 +63,7 @@ Releases are DMGs on GitHub Releases (no Homebrew yet, DESIGN §9). The version 
 - `QuotaDisplay`: pure display formatting (remaining text, the 4 columns in the official agy order `Gemini weekly`, `Gemini 5h`, `Claude/GPT weekly`, `Claude/GPT 5h`, tier, countdown, age, error messages, the copyable row `summary`, the header's per-column counts `columnSummary`, the click-to-open cell `details`). No automatic sorting (user decision): accounts are shown in the user's own order.
 - `QuotaPace`: weekly usage pace (DESIGN §7.2.1). Compares the remaining with an even 7-day spend (`time to reset / 7 days`, measured against now) and grades it ahead / on track / over / far over. For weekly windows with a pace, the grade picks the color instead of the "below 20%" rule. The bar draws the even-pace marker; the cell's third line shows "富余 / 节奏正常 / 超支 N 天".
 - Switch flow:
-  - `AgyLogin`: keeps `agy acp --login` running and parses its output. Tests use a fake `agy` shell script.
+  - `AgyLogin`: keeps `agy login --no-browser` running and parses its output. Tests use a fake `agy` shell script.
   - `AccountSwitch` (`@MainActor @Observable`): check conflicting apps → start login → submit code → `Dashboard.recordLogin`.
     - Conflicting apps are Antigravity.app and any process named `agy` (`RunningAgy`), except agy's own `--bg-updater`, which runs for about 2 minutes after an agy session exits.
   - `target: nil` means "add an account": the logged-in email is added automatically.
@@ -128,19 +128,23 @@ open -g -na "Google Chrome" --args --profile-email=<email> \
 
 Adding an account means its first login; there is no separate add flow. The app plays the role of a terminal:
 
-1. Wait until the user clicks "开始登录": since agy 1.5.21, `acp --login` opens the URL in the default browser itself (via `open`). That is official behavior; don't suppress it.
-2. Spawn `agy acp --login` and keep it alive, because the URL's PKCE challenge is bound to that process.
-3. Show the URL printed on stdout, with "复制链接" in case agy opened the wrong profile.
-   - When switching, the target is known. Before spawning agy, record Chrome's tabs. Then close the login tab agy opened (`ChromeLoginTabCloser`) and open the URL in the target profile with `--profile-email`.
+1. Wait until the user clicks "开始登录": when switching, the next step brings Chrome to the front.
+2. Spawn `agy login --no-browser` (agy ≥ 1.5.28) and keep it alive, because the URL's PKCE challenge is bound to that process.
+   - `--no-browser` is agy's official flag: it prints the URL and reads the code without opening a browser.
+   - Don't go back to `agy acp --login`. Since agy 1.5.30 it refuses once Antigravity.app has signed in ("unified Google session is active; run 'agy login' …", flag file `~/.gemini/antigravity-unified-session`). Never touch that file to get around it (DESIGN §10.6).
+3. Show the URL printed on stdout, with "复制链接".
+   - When switching, the target is known: open the URL in the target profile with `--profile-email`.
+   - When adding, the email isn't known yet: the user copies the link into the right profile.
 4. Write the user-pasted auth code to stdin.
 
 Results:
 
 | Result | Exit code | Output |
 |---|---|---|
-| Success | 0 | `Logged in as <email>.` |
-| Cancel or bad code | 1 | — |
+| Success | 0 | `Signed in as <email>.` (inferred from agy's strings; the system log says which path a switch took) |
+| Cancel or bad code | 1 | `Error: …` (shown without the `Error: ` prefix) |
 
+- If the exit code is 0 but no email is recognized, the email comes from `agy login --status` (`Signed in as <email> (Google OAuth).`, about 0.9 s).
 - A success overwrites the old login with no logout needed. A failure keeps the old login.
 - The "current account" is the last successful login through this tool, corrected from agy's statusLine `email` (DESIGN §8.3).
 - Logout, if ever needed, uses the ACP `logout` method (sent after `initialize`).
@@ -152,7 +156,6 @@ Results:
 - Never read any Chrome file (`Local State`, cookies).
 - Never use cua-driver `browser_*` tools or Chrome remote debugging.
 - On the quota page: open, read, and close our own tab only. Never click page controls.
-  - When switching, the login tab that our agy opened also counts as ours. It is closed with the same before/after rules (`ChromeTabs`), plus a Google sign-in title check. Only its tab strip is read, never its page.
 - Every switch is started by the user, and the user clicks "Allow" in the browser.
 - No auto-rotation, and no auto-refresh in v1.
 - Auth codes stay in memory only: never log, persist or echo them.
