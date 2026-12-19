@@ -15,6 +15,8 @@ public enum AgyStatusError: Error, Equatable, Sendable {
     case timedOut
     /// 还没给出状态，agy 就退出了
     case exited
+    /// agy 检查状态时报错（例如刷新过期 token 时网络或代理异常），附带它的原话
+    case failed(String)
     /// quota 里没有认识的额度（agy 可能改了格式）
     case unrecognized
 }
@@ -38,7 +40,8 @@ public protocol AgyStatusReading: Sendable {
     /// 拿到数据就返回；agy 在后台正常退出（约 4 秒），用 waitUntilStopped() 等它退完。
     func read(includeQuota: Bool) async throws -> AgyStatus
     /// 只确认当前登录的邮箱（不查额度）。默认走 read(includeQuota: false)；
-    /// 真实实现优先用 `agy login --status`（不到 1 秒、不启动 MCP、不触发过期 token 刷新）。
+    /// 真实实现优先用 `agy login --status`（不启动交互式界面或 MCP、不写日志；
+    /// access_token 过期时仍会联网校验/刷新凭据，校验失败时抛出错误而不误判为未登录）。
     func readCurrentEmail() async throws -> String
     /// 等之前启动的 agy 全部退出（以前的 AgySwitch 留下的也结束掉）。
     /// 再启动 agy 之前要等（比如切换账号：否则会把正在退出的它当成"agy 在运行"）

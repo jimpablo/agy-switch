@@ -86,7 +86,8 @@ public struct AgyStatusProbe: AgyStatusReading {
     }
 
     public func readCurrentEmail() async throws -> String {
-        switch try await AgyLogin(executable: executable).checkStatus() {
+        let login = AgyLogin(executable: executable, statusTimeout: min(timeout, .seconds(15)))
+        switch try await login.checkStatus() {
         case .signedIn(let email):
             return email
         case .notLoggedIn:

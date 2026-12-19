@@ -355,7 +355,7 @@ func readCurrentEmailUsesLoginStatusWithoutPTY() async throws {
     #expect(email == "alice@example.com")
 }
 
-/// `agy login --status` 退出码 1 时立即报未登录，不用等 15 秒。
+/// `agy login --status` 明确报告未登录（退出码 1）时立即报未登录，不用等 15 秒。
 @Test(.timeLimit(.minutes(1)))
 func readCurrentEmailReportsNotLoggedInImmediately() async throws {
     let folder = try temporaryFolder()
@@ -384,6 +384,77 @@ func readCurrentEmailFallsBackToStatusLineWhenUnsupported() async throws {
         if [ "$1 $2" = "login --status" ]; then
           echo "unknown flag: --status" >&2
           exit 1
+        fi
+        [ "$1" = "--settings" ] && [ "$3" = "--log-file" ] || exit 2
+        [ -t 0 ] && [ -t 1 ] || exit 3
+        \(try statusScript())
+        """.write(to: script, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+    let probe = AgyStatusProbe(executable: script.path)
+
+    let email = try await probe.readCurrentEmail()
+
+    #expect(email == "alice@example.com")
+    await probe.waitUntilStopped()
+}
+
+/// `agy login --status` 因代理/网络异常以退出码 1 报错时，直接抛出错误：
+/// 既不误判为未登录，也不退回启动交互式 PTY。
+@Test(.timeLimit(.minutes(1)))
+func readCurrentEmailPropagatesVerificationErrorWithoutPTYFallback() async throws {
+    let folder = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let ptyMarker = folder.appendingPathComponent("pty-launched")
+    let script = folder.appendingPathComponent("agy")
+    try """
+        #!/bin/sh
+        if [ "$1 $2" = "login --status" ]; then
+          echo 'Error: could not verify saved credentials: Post "https://oauth2.googleapis.com/token": EOF' >&2
+          exit 1
+        fi
+        touch '\(ptyMarker.path)'
+        exit 9
+        """.write(to: script, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+
+    await #expect(throws: AgyStatusError.failed(#"could not verify saved credentials: Post "https://oauth2.googleapis.com/token": EOF"#)) {
+        try await AgyStatusProbe(executable: script.path).readCurrentEmail()
+    }
+    #expect(!FileManager.default.fileExists(atPath: ptyMarker.path))
+}
+
+/// `agy login --status` 卡住超时时抛出 `AgyStatusError.timedOut`，不误判为未登录。
+@Test(.timeLimit(.minutes(1)))
+func readCurrentEmailReportsStatusTimeout() async throws {
+    let folder = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let script = folder.appendingPathComponent("agy")
+    try """
+        #!/bin/sh
+        [ "$1 $2" = "login --status" ] && exec sleep 30
+        exit 9
+        """.write(to: script, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+    var probe = AgyStatusProbe(executable: script.path)
+    probe.timeout = .milliseconds(300)
+
+    await #expect(throws: AgyStatusError.timedOut) {
+        try await probe.readCurrentEmail()
+    }
+}
+
+/// 旧版 agy 输出真实格式的 `Error: flags provided but not defined: -status`（复数 flags）时，仍正常退回到交互式 statusLine。
+@Test(.timeLimit(.minutes(1)))
+func readCurrentEmailFallsBackWhenFlagsProvidedButNotDefined() async throws {
+    let folder = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let script = folder.appendingPathComponent("agy")
+    try """
+        #!/bin/sh
+        if [ "$1 $2" = "login --status" ]; then
+          echo "Usage: agy login [flags]" >&2
+          echo "Error: flags provided but not defined: -status" >&2
+          exit 2
         fi
         [ "$1" = "--settings" ] && [ "$3" = "--log-file" ] || exit 2
         [ -t 0 ] && [ -t 1 ] || exit 3

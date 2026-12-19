@@ -320,6 +320,8 @@ public enum QuotaDisplay {
             return "agy 没有及时给出状态，请稍后重试。"
         case AgyStatusError.exited:
             return "agy 意外退出了，请稍后重试。"
+        case AgyStatusError.failed(let reason):
+            return "agy 报错：\(reason)"
         case AgyStatusError.unrecognized:
             return "认不出 agy 给出的额度，agy 可能更新了格式。"
         default:

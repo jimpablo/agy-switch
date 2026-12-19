@@ -417,6 +417,22 @@ private func makeDashboard(_ fetcher: FakeFetcher, agy: FakeAgy, data: AppData, 
     #expect(dashboard.currentCheckError == "没能确认 agy 当前登录的账号：agy 没有登录。")
 }
 
+/// 确认时遇到校验/网络报错：原来的记录不动，显示 agy 的真实报错，不误报成"没有登录"。
+@MainActor
+@Test func failedCheckShowsVerificationErrorWithoutClaimingLoggedOut() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let reason = #"could not verify saved credentials: Post "https://oauth2.googleapis.com/token": EOF"#
+    let dashboard = makeDashboard(FakeFetcher([:]), agy: FakeAgy([.failure(.failed(reason))]), data: data,
+                                  emails: ["alice@example.com"])
+    dashboard.recordLogin(email: "alice@example.com")
+
+    await dashboard.checkCurrentAccount()
+
+    #expect(dashboard.isCurrent("alice@example.com"))
+    #expect(dashboard.currentCheckError == "没能确认 agy 当前登录的账号：agy 报错：\(reason)")
+}
+
 /// 回到 App 时再确认：30 秒内确认过就不启动 agy，过了就再确认，发现在别处换过号。
 @MainActor
 @Test func recheckCurrentAccountWaitsThirtySeconds() async throws {

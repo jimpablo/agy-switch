@@ -389,12 +389,12 @@ scripts/
 
 - 当前账号保存在 `current.json`，有两个来源：通过本工具登录成功时输出的 `Signed in as`，以及确认当前账号（优先 `agy login --status`，旧版退回 statusLine `email`）或本地 agy 查额度时返回的邮箱。
 - 默认不在启动或回到 App 时自动启动 agy，避免无意中触发过期 token 刷新或拉起 MCP 服务；用户需要确认现在登录的是哪个号时，点击工具栏的"确认当前账号"（⌘⇧K）。
-- 确认当前账号优先运行官方 `agy login --status`（不到 1 秒，不启动 MCP、不写日志、不刷新过期 token）；仅在旧版 agy 不支持 `--status` 或输出认不出时退回到交互式 statusLine。
+- 确认当前账号优先运行官方 `agy login --status`（不启动交互式界面或 MCP、不写日志；token 有效时不到 1 秒，但 `access_token` 过期时仍会联网校验/刷新凭据）；仅在旧版 agy 不支持 `--status` 或输出认不出时退回到交互式 statusLine。
 - 如仍希望恢复旧行为，可在工具栏的设置菜单中开启"启动和切回时自动确认当前账号"（回到 App 时 30 秒内确认过会跳过）。
 - 刷新当前账号时，邮箱和额度一起返回。邮箱与记录不一致时，更正当前账号，额度记到实际登录的账号上，被点击的账号改用网页查询。
 - 确认出的邮箱不在账号表中时，当作"当前登录的号不在看板里"：看板上没有账号标为当前，`current.json` 删除。不自动添加，不提示，也不记录这个邮箱和它的额度。用户常常故意不把某些号放进看板。
 - 删除当前账号时同样处理。
-- 确认失败（未登录、超时）时保留原来的记录，在看板底部提示原因（可手动关闭）。
+- 确认失败（未登录、校验/网络报错、超时）时保留原来的记录，在看板底部提示原因（可手动关闭）。
 
 ### 8.4 登出
 
@@ -577,7 +577,11 @@ scripts/
 - agy 1.5.28 起有顶层的 `agy login`（参数 `--no-browser`、`--status`）和 `agy logout`。
 - `agy login --no-browser` 的输出：先是 `Open this URL in a browser to sign in with Google:`，空一行后是缩进两格的链接，再空一行是 `Paste the authorization code (or full callback URL) and press Enter:`，然后等待输入。不打开浏览器。链接和 `acp --login` 的一样：`accounts.google.com/o/oauth2/auth`，带 `prompt=consent`，回调地址 `https://antigravity.google/oauth-callback`。
 - 不输入授权码（EOF）：输出 `Error: login cancelled: no authorization code was entered`，退出码 1，原来的登录不变。
-- `agy login --status`：约 0.9 秒，不写日志文件。已登录时输出 `Signed in as <邮箱> (Google OAuth).`，退出码 0；按帮助说明，未登录时退出码 1。
+- `agy login --status`：不启动 MCP、不写日志文件。token 有效时约 0.9 秒，已登录输出 `Signed in as <邮箱> (Google OAuth).`（退出码 0）；未登录时退出码 1。2026-12-19 实测与程序字符串核对（agy 1.6.1）：
+  - 真实的未登录模板包括 `not signed in; run '%s login' to sign in`、`not signed in (%s); run '%s login' to sign in` 与 ``not signed in; run `%s login` to sign in first``；
+  - 当保存的 `access_token` 过期时，`agy login --status` 会联网请求 `https://oauth2.googleapis.com/token` 校验/刷新凭据；代理波动、断网或凭据存储初始化失败时同样以退出码 1 退出，错误模板包括 `could not verify saved credentials: %w`（如 `Error: could not verify saved credentials: Post "https://oauth2.googleapis.com/token": ...`）与 `failed to initialize token storage: %w`。因此不能把所有退出码 1 一律判为未登录，须按输出区分未登录与报错：允许 `not signed in (<非报错限定语>)` 搭配同句或换行 `run agy login` 引导提示（如 `Google OAuth`、`token expired`，不论是否带 `Error: ` 前缀）判为未登录，但无引导提示的未知括号内容，或括号/提示中含网络、代理、钥匙串、I/O、HTTP 4xx/5xx、OSStatus、Go/POSIX 哨兵错误或非 ASCII 报错信号时仍按报错处理；
+  - 不支持参数/子命令格式为退出码 2 + `Error: flags provided but not defined: ...`（复数 `flags`）与 `Error: unexpected argument "<name>".`；
+  - 解析 `agy login` / `agy login --status` / `agy logout` 输出前先按 Unicode 标量语义剥离 ANSI 终端控制序列（7/8 位 CSI、OSC 与 `tput sgr0` 等 nF 序列），并在提取登录链接时拒收仍含控制字符的半截输出，避免 `CLICOLOR_FORCE=1` 等强制着色输出干扰链接、邮箱、错误原因提取与状态分类。
 - 同日用本工具（改用 `agy login --no-browser` 后的 Debug 版）切换成功：在目标账号的 profile 中授权、粘贴授权码，之后 `agy login --status` 显示目标账号。`antigravity-unified-session` 一直在，没有变化：有这个标记时 `agy login` 照常可以换号。`agy login` 不在 agy 的日志文件夹中写日志。
 - 成功时 agy 打印的那一句没有直接看到，按 agy 程序中的字符串推断为 `Signed in as <邮箱>.`。退出码为 0 但认不出邮箱时，改用 `--status` 取邮箱（8.1 第 7 步）。系统日志会写明这次走的是哪一种（`Read the email from agy's success line` 或 `… read it from agy login --status`），下次切换后据此确认。
 

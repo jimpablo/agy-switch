@@ -10,12 +10,16 @@ private let loginURL = URL(string: "https://accounts.google.com/o/oauth2/auth?cl
 /// 假的登录进程：submit 返回事先定好的结果，并记下发生了什么。
 private actor FakeSession: LoginSession {
     nonisolated let url = loginURL
-    private let result: Result<String, LoginError>
+    private let result: Result<String, any Error>
     private(set) var submitCount = 0
     private(set) var cancelled = false
 
     init(_ result: Result<String, LoginError>) {
-        self.result = result
+        self.result = result.mapError { $0 as any Error }
+    }
+
+    init(error: any Error) {
+        self.result = .failure(error)
     }
 
     func submit(code: String) async throws -> String {
@@ -139,6 +143,28 @@ private struct NoFetcher: QuotaFetching {
 
     await flow.start()   // 重试
     #expect(await world.loginsStarted == 2)
+}
+
+/// 登录成功但回查 `agy login --status` 报错时，直接展示 agy 报错，不误称"原来的登录保持不变"。
+@MainActor
+@Test func statusVerificationErrorAfterSubmitShowsAgyReasonWithoutClaimingOldLoginKept() async throws {
+    let (dashboard, data) = makeDashboard()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    dashboard.recordLogin(email: "alice@example.com")
+    let reason = #"could not verify saved credentials: Post "https://oauth2.googleapis.com/token": EOF"#
+    let flow = makeSwitch(to: "bob@example.com", session: FakeSession(error: AgyStatusError.failed(reason)),
+                          world: FakeWorld(), dashboard: dashboard)
+
+    await flow.start()
+    await flow.submit(code: "good")
+
+    guard case .failed(let message) = flow.step else {
+        Issue.record("应该是失败状态，实际是 \(flow.step)")
+        return
+    }
+    #expect(message == "agy 报错：\(reason)")
+    #expect(!message.contains("原来的登录保持不变"))
+    #expect(!dashboard.isSwitching)
 }
 
 /// 切换时接下来会把 Chrome 切到前台：所以不自动开始，等用户点"开始登录"。取消后回到这一步。

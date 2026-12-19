@@ -240,6 +240,8 @@ func showsQueryAge(secondsAgo: TimeInterval, text: String) {
     #expect(QuotaDisplay.source(.web) == "网页")
     #expect(QuotaDisplay.source(.agyCLI) == "agy CLI")
     #expect(QuotaDisplay.message(for: AgyStatusError.notLoggedIn) == "agy 没有登录。")
+    #expect(QuotaDisplay.message(for: AgyStatusError.failed("could not verify saved credentials: EOF"))
+        == "agy 报错：could not verify saved credentials: EOF")
 }
 
 // MARK: - 复制

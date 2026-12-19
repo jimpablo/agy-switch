@@ -65,6 +65,7 @@ struct DashboardView: View {
             Spacer(minLength: 0)
             Label(text, systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(color)
+                .fixedSize(horizontal: false, vertical: true)   // 长报错换行显示，不截断原因
                 .textSelection(.enabled)
             Spacer(minLength: 0)
             if let onDismiss {
