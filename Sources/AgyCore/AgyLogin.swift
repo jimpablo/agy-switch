@@ -17,6 +17,8 @@ public enum LoginError: Error, Equatable, Sendable {
     case noLoginURL
     /// agy 报告失败（授权码错误、过期……），附带它的原话
     case failed(String)
+    /// `agy logout` 失败，附带它的原话
+    case logoutFailed(String)
     /// 这次登录已经取消
     case cancelled
 }
@@ -89,6 +91,57 @@ public struct AgyLogin: Sendable {
 
     func start() async throws -> any LoginSession {
         try await AgyLoginProcess.launch(executable: executable, urlTimeout: urlTimeout)
+    }
+
+    /// 退出当前登录：`agy logout`（agy ≥ 1.5.28 官方命令，清除本机保存的凭据，DESIGN §8.4）。
+    func logout() async throws {
+        guard FileManager.default.isExecutableFile(atPath: executable) else {
+            throw LoginError.agyNotFound
+        }
+        let result = try await ProcessRunner(timeout: .seconds(20)).run(executable, ["logout"])
+        guard result.exitCode == 0 else {
+            let stdout = String(decoding: result.stdout, as: UTF8.self)
+            let text = [stdout, result.stderr].joined(separator: "\n")
+            throw LoginError.logoutFailed(AgyLoginOutput.failureReason(in: text) ?? "agy 退出码 \(result.exitCode)")
+        }
+    }
+
+    /// `agy login --status` 的结果。
+    enum Status: Equatable, Sendable {
+        case signedIn(String)
+        case notLoggedIn
+        /// 旧版 agy 不支持 `--status`，或成功输出格式认不出来（调用方可退回到 statusLine）
+        case unsupported
+    }
+
+    /// `agy login --status`（agy ≥ 1.5.28）：不到 1 秒，不启动 MCP、不写日志、不触发过期 token 刷新（DESIGN §10.6）。
+    func checkStatus() async throws -> Status {
+        guard FileManager.default.isExecutableFile(atPath: executable) else {
+            throw LoginError.agyNotFound
+        }
+        let result = try await ProcessRunner(timeout: .seconds(10)).run(executable, ["login", "--status"])
+        let stdout = String(decoding: result.stdout, as: UTF8.self)
+        let combined = [stdout, result.stderr].joined(separator: "\n")
+        if result.exitCode == 0 {
+            if let email = AgyLoginOutput.signedInEmail(in: stdout) {
+                return .signedIn(AccountList.normalize(email))
+            }
+            return .unsupported
+        }
+        if Self.looksUnsupported(combined) {
+            return .unsupported
+        }
+        if result.exitCode == 1 {
+            return .notLoggedIn
+        }
+        throw AgyStatusError.exited
+    }
+
+    private static func looksUnsupported(_ output: String) -> Bool {
+        let lower = output.lowercased()
+        return lower.contains("unknown flag")
+            || lower.contains("unknown command")
+            || lower.contains("flag provided but not defined")
     }
 }
 
@@ -225,9 +278,10 @@ final class AgyLoginProcess: LoginSession, @unchecked Sendable {
 
     /// `agy login --status`：不到 1 秒，只读不改（DESIGN §10.6）。
     private func statusEmail() async -> String? {
-        guard let result = try? await ProcessRunner(timeout: .seconds(10)).run(executable, ["login", "--status"]),
-              result.exitCode == 0 else { return nil }
-        return AgyLoginOutput.signedInEmail(in: String(decoding: result.stdout, as: UTF8.self))
+        guard case .signedIn(let email) = try? await AgyLogin(executable: executable).checkStatus() else {
+            return nil
+        }
+        return email
     }
 
     func cancel() async {

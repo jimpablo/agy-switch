@@ -74,10 +74,10 @@ struct AddAccountSheet: View {
         }
     }
 
-    /// 授权码已经交给 agy、或者已经登录成功：这时不能再换方法
+    /// 正在退出旧号、授权码已经交给 agy、或者已经登录成功：这时不能再换方法
     private var loginIsFinishing: Bool {
         switch flow.step {
-        case .submitting, .succeeded: true
+        case .loggingOut, .submitting, .succeeded: true
         default: false
         }
     }

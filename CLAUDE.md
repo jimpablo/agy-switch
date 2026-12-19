@@ -54,7 +54,7 @@ Releases are DMGs on GitHub Releases (no Homebrew yet, DESIGN §9). The version 
 - Local agy: `AgyStatus` (statusLine JSON → email + `QuotaSnapshot`, pure) and `AgyStatusProbe` (runs agy in a pty, see "Quota sources").
 - `Dashboard` (`@MainActor @Observable` view model): accounts, snapshots, current account, per-row status, refresh rules.
   - The current account is refreshed through agy, the others through the web. If agy reports another email, the current account is corrected and the clicked row falls back to the web.
-  - `checkCurrentAccount()` runs when the window appears, and `recheckCurrentAccount()` whenever the app becomes active again (skipped if confirmed in the last 30 s). They ask agy for the email only, record no quota, and don't count as auto-refresh.
+  - `checkCurrentAccount()` uses `agy login --status` first (< 1 s, no MCP launch, no expired-token refresh, fallback to statusLine `email`). Auto-checking on launch and window activation (`autoCheckCurrentAccount`, stored in `@AppStorage`) defaults to off; the user clicks "确认当前账号" (⌘⇧K) on demand, or enables the setting in the toolbar menu (`recheckCurrentAccount()` keeps the 30 s cooldown when enabled).
   - If agy is logged in to an email that isn't on the board, `current` becomes nil and `current.json` is removed. No row is marked current. The app doesn't add the account, prompt about it, or store its email: the user often leaves accounts off on purpose (DESIGN §8.3).
   - Refresh-all is strictly sequential, in board order (user decision, DESIGN §4). Never parallelize it.
   - The user can reorder accounts by dragging or via the context menu (`Dashboard.moveAccounts`). The order is saved in `accounts.json`.
@@ -62,9 +62,10 @@ Releases are DMGs on GitHub Releases (no Homebrew yet, DESIGN §9). The version 
 - `EmailInput`: cleans a manually typed email (full-width `＠` / `。` from the Pinyin input method, whitespace, case) and checks its format. Users often type with a Chinese input method enabled.
 - `QuotaDisplay`: pure display formatting (remaining text, the 4 columns in the official agy order `Gemini weekly`, `Gemini 5h`, `Claude/GPT weekly`, `Claude/GPT 5h`, tier, countdown, age, error messages, the copyable row `summary`, the header's per-column counts `columnSummary`, the click-to-open cell `details`). No automatic sorting (user decision): accounts are shown in the user's own order.
 - `QuotaPace`: weekly usage pace (DESIGN §7.2.1). Compares the remaining with an even 7-day spend (`time to reset / 7 days`, measured against now) and grades it ahead / on track / over / far over. For weekly windows with a pace, the grade picks the color instead of the "below 20%" rule. The bar draws the even-pace marker; the cell's third line shows "富余 / 节奏正常 / 超支 N 天".
-- Switch flow:
-  - `AgyLogin`: keeps `agy login --no-browser` running and parses its output. Tests use a fake `agy` shell script.
-  - `AccountSwitch` (`@MainActor @Observable`): check conflicting apps → start login → submit code → `Dashboard.recordLogin`.
+- Switch / logout flow:
+  - `AgyLogin`: keeps `agy login --no-browser` running and parses its output; also runs `agy logout` and `agy login --status`. Tests use a fake `agy` shell script.
+  - `AccountSwitch` (`@MainActor @Observable`): check conflicting apps → optional `agy logout` (`logoutFirst`) → start login → submit code → `Dashboard.recordLogin`.
+  - `AccountLogout` (`@MainActor @Observable`): check conflicting apps → `agy logout` → `Dashboard.clearCurrentAccount()`.
     - Conflicting apps are Antigravity.app and any process named `agy` (`RunningAgy`), except agy's own `--bg-updater`, which runs for about 2 minutes after an agy session exits.
   - `target: nil` means "add an account": the logged-in email is added automatically.
   - The toolbar + opens `AddAccountSheet`, which offers two methods via a segmented picker. Both query quota once right after adding.
@@ -144,9 +145,9 @@ Results:
 | Cancel or bad code | 1 | `Error: …` (shown without the `Error: ` prefix) |
 
 - If the exit code is 0 but no email is recognized, the email comes from `agy login --status` (`Signed in as <email> (Google OAuth).`, about 0.9 s).
-- A success overwrites the old login with no logout needed. A failure keeps the old login.
-- The "current account" is the last successful login through this tool, corrected from agy's statusLine `email` (DESIGN §8.3).
-- Logout, if ever needed, uses the ACP `logout` method (sent after `initialize`).
+- A success overwrites the old login with no logout needed unless the user enables "登录前先退出当前登录" (`logoutFirst`), which runs `agy logout` first. A failure keeps the old login when `logoutFirst` is off.
+- The "current account" is the last successful login through this tool, updated when the user checks via `agy login --status` or refreshes via agy's statusLine (DESIGN §8.3).
+- Standalone logout (`LogoutSheet` / `AccountLogout`) checks conflicting apps and runs `agy logout`, then clears `current.json` (DESIGN §8.4).
 
 ## Hard rules (DESIGN §2)
 

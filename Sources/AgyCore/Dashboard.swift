@@ -94,10 +94,16 @@ public final class Dashboard {
     public private(set) var isSwitching = false
     /// 当前登录的账号；还没确认过时为 nil
     public private(set) var current: CurrentAccount?
-    /// 正在确认 agy 当前登录的是谁（启动时，约 1 秒）。此时刷新和切换都要等
+    /// 是否已检测到本地 agy（没有安装 agy 时无法确认当前登录）
+    public var canCheckCurrentAccount: Bool { agy != nil }
+
+    /// 正在确认 agy 当前登录的是谁（约 1 秒）。此时刷新和切换都要等
     public private(set) var isCheckingCurrent = false
     /// 没能确认 agy 当前登录的是谁时的提示
     public private(set) var currentCheckError: String?
+    /// 启动和回到 App 时是否自动确认当前账号（DESIGN §8.3）。
+    /// 关闭后不会在切回前台时启动 agy，改为由用户点击「确认当前账号」时再确认。
+    public var autoCheckCurrentAccount: Bool
     /// 存盘失败时的提示
     public private(set) var storageError: String?
     private var statuses: [String: RowStatus] = [:]
@@ -115,11 +121,13 @@ public final class Dashboard {
     @ObservationIgnored private var currentCheckWaiters: [CheckedContinuation<Void, Never>] = []
 
     public init(data: AppData, fetcher: any QuotaFetching, agy: (any AgyStatusReading)? = nil,
-                environment: DashboardEnvironment = DashboardEnvironment()) {
+                environment: DashboardEnvironment = DashboardEnvironment(),
+                autoCheckCurrentAccount: Bool = true) {
         self.data = data
         self.fetcher = fetcher
         self.agy = agy
         self.environment = environment
+        self.autoCheckCurrentAccount = autoCheckCurrentAccount
     }
 
     /// 用真实的数据文件夹、网页查询和本地 agy。
@@ -164,11 +172,16 @@ public final class Dashboard {
             for waiter in waiters { waiter.resume() }
         }
         do {
-            setCurrent(try await agy.read(includeQuota: false).email)
+            setCurrent(try await agy.readCurrentEmail())
             currentCheckError = nil
         } catch {
             currentCheckError = "没能确认 agy 当前登录的账号：\(QuotaDisplay.message(for: error))"
         }
+    }
+
+    /// 关掉底部的"没能确认当前账号"提示条。
+    public func dismissCurrentCheckError() {
+        currentCheckError = nil
     }
 
     /// 等正在进行的"确认当前账号"做完；没有在确认时马上返回。
@@ -180,8 +193,10 @@ public final class Dashboard {
     }
 
     /// 回到 App 时再确认一次：用户可能刚在终端或 Antigravity.app 里换了号。
-    /// 30 秒内确认过就不再启动 agy，免得来回切换窗口时反复启动。
+    /// 关闭 autoCheckCurrentAccount 后跳过（改由用户手动点"确认当前账号"）；
+    /// 开启时 30 秒内确认过也不重复启动 agy，免得来回切换窗口时反复启动。
     public func recheckCurrentAccount() async {
+        guard autoCheckCurrentAccount else { return }
         if let last = lastCurrentCheck,
            environment.now().timeIntervalSince(last) < Self.currentRecheckInterval {
             return
@@ -350,13 +365,22 @@ public final class Dashboard {
         isSwitching = false
     }
 
-    /// 登录成功（agy 输出了 `Logged in as <邮箱>.`）：记为当前账号。
+    /// 登录成功（agy 输出了 `Signed in as <邮箱>.`）：记为当前账号。
     /// 账号表里没有这个邮箱时加进去（DESIGN §8.1 第 7 步：添加账号 = 第一次登录这个号）。
     public func recordLogin(email: String) {
         let email = AccountList.normalize(email)
         accounts.add(email: email)
         current = CurrentAccount(email: email, since: environment.now())
         lastCurrentCheck = environment.now()
+        currentCheckError = nil
+        save()
+    }
+
+    /// 退出登录成功（`agy logout`）：清除本机记录的当前账号与 current.json（DESIGN §8.4）。
+    public func clearCurrentAccount() {
+        current = nil
+        lastCurrentCheck = environment.now()
+        currentCheckError = nil
         save()
     }
 

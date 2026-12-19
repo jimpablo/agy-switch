@@ -138,3 +138,54 @@ func silentAgyTimesOut() async throws {
         try await AgyLogin(executable: agy.path, urlTimeout: .milliseconds(500)).start()
     }
 }
+
+// MARK: - 退出登录与状态检查（agy logout / agy login --status）
+
+private func fakeCLI(_ scriptBody: String) throws -> URL {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AgySwitchTests-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let script = directory.appendingPathComponent("agy")
+    try "#!/bin/sh\n\(scriptBody)\n".write(to: script, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+    return script
+}
+
+@Test(.timeLimit(.minutes(1)))
+func logoutRunsOfficialSubcommand() async throws {
+    let agy = try fakeCLI(#"[ "$1" = "logout" ] && [ "$#" -eq 1 ] && exit 0; echo "unexpected: $*" >&2; exit 2"#)
+    defer { try? FileManager.default.removeItem(at: agy.deletingLastPathComponent()) }
+
+    try await AgyLogin(executable: agy.path).logout()
+}
+
+@Test(.timeLimit(.minutes(1)))
+func logoutReportsFailureReason() async throws {
+    let agy = try fakeCLI(#"echo "Error: keyring locked" >&2; exit 1"#)
+    defer { try? FileManager.default.removeItem(at: agy.deletingLastPathComponent()) }
+
+    await #expect(throws: LoginError.logoutFailed("keyring locked")) {
+        try await AgyLogin(executable: agy.path).logout()
+    }
+    #expect(QuotaDisplay.message(for: LoginError.logoutFailed("keyring locked")) == "退出登录失败：keyring locked")
+}
+
+@Test func logoutMissingAgyIsReported() async {
+    await #expect(throws: LoginError.agyNotFound) {
+        try await AgyLogin(executable: "/nonexistent/agy").logout()
+    }
+}
+
+@Test(.timeLimit(.minutes(1)))
+func checkStatusReadsSignedInNotLoggedInAndUnsupported() async throws {
+    let signedIn = try fakeCLI(#"[ "$1 $2" = "login --status" ] && { echo "Signed in as Bob@Example.com (Google OAuth)."; exit 0; }; exit 2"#)
+    defer { try? FileManager.default.removeItem(at: signedIn.deletingLastPathComponent()) }
+    #expect(try await AgyLogin(executable: signedIn.path).checkStatus() == .signedIn("bob@example.com"))
+
+    let loggedOut = try fakeCLI(#"echo "Not signed in." >&2; exit 1"#)
+    defer { try? FileManager.default.removeItem(at: loggedOut.deletingLastPathComponent()) }
+    #expect(try await AgyLogin(executable: loggedOut.path).checkStatus() == .notLoggedIn)
+
+    let unsupported = try fakeCLI(#"echo "flag provided but not defined: -status" >&2; exit 2"#)
+    defer { try? FileManager.default.removeItem(at: unsupported.deletingLastPathComponent()) }
+    #expect(try await AgyLogin(executable: unsupported.path).checkStatus() == .unsupported)
+}

@@ -49,7 +49,8 @@ enum SampleData {
     static let switchEnvironment = SwitchEnvironment(
         runningApps: { [] },
         startLogin: { SampleLoginSession() },
-        openInChrome: { _, _ in })
+        openInChrome: { _, _ in },
+        logout: { try? await Task.sleep(for: .milliseconds(300)) })
 
     private static let hour: TimeInterval = 3_600
     private static let day: TimeInterval = 86_400

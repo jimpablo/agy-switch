@@ -85,6 +85,17 @@ public struct AgyStatusProbe: AgyStatusReading {
         return try result.get()
     }
 
+    public func readCurrentEmail() async throws -> String {
+        switch try await AgyLogin(executable: executable).checkStatus() {
+        case .signedIn(let email):
+            return email
+        case .notLoggedIn:
+            throw AgyStatusError.notLoggedIn
+        case .unsupported:
+            return try await read(includeQuota: false).email
+        }
+    }
+
     public func waitUntilStopped() async {
         await processes.wait()
         await cleanUpLeftovers?()

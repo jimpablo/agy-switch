@@ -166,6 +166,8 @@ struct AccountRow: View {
     let now: Date
     /// 点"切换"时调用：由看板打开切换窗口
     let onSwitch: () -> Void
+    /// 当前登录的号点"退出当前登录…"时调用：由看板打开退出窗口
+    let onLogout: () -> Void
     @State private var isConfirmingRemoval = false
     /// 别的行正被拖到这一行上方
     @State private var isDropTarget = false
@@ -414,6 +416,10 @@ struct AccountRow: View {
         .disabled(isBusy)
         Button(isCurrent ? "已登录" : "切换到这个号", systemImage: "arrow.left.arrow.right", action: onSwitch)
             .disabled(isCurrent || isBusy)
+        if isCurrent {
+            Button("退出当前登录…", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive, action: onLogout)
+                .disabled(isBusy)
+        }
         Divider()
         // 拖动之外的另一种调整顺序的办法：比如把几个 20x 依次"移到最前面"
         Button("移到最前面", systemImage: "arrow.up.to.line") { move(to: 0) }

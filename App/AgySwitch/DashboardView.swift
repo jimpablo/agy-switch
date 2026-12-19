@@ -11,6 +11,13 @@ struct DashboardView: View {
     @State private var isCancelling = false
     /// 正在进行的切换；不为 nil 时显示切换窗口
     @State private var accountSwitch: AccountSwitch?
+    /// 正在进行的退出登录；不为 nil 时显示退出窗口
+    @State private var accountLogout: AccountLogout?
+    /// 启动和回到 App 时是否自动确认当前账号（默认关闭，改由用户点击「确认当前账号」时再运行 agy）
+    @AppStorage("autoCheckCurrentAccount") private var autoCheckCurrentAccount = false
+    /// 刚手动确认完当前账号：按钮图标短暂变成绿色对勾，让人知道已经查完了
+    @State private var didConfirmCurrent = false
+    @State private var confirmFeedback: Task<Void, Never>?
 
     var body: some View {
         content
@@ -22,30 +29,57 @@ struct DashboardView: View {
             .sheet(item: $accountSwitch) { accountSwitch in
                 SwitchSheet(flow: accountSwitch)
             }
+            .sheet(item: $accountLogout) { accountLogout in
+                LogoutSheet(flow: accountLogout)
+            }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 0) {
                     if let message = dashboard.currentCheckError {
-                        banner(message, color: .orange)
+                        banner(message, color: .orange) {
+                            dashboard.dismissCurrentCheckError()
+                        }
                     }
                     if let error = dashboard.storageError {
                         banner(error, color: .red)
                     }
                 }
             }
-            // 窗口出现时确认一次 agy 现在登录的是谁（只看邮箱，约 1 秒）
-            .task { await dashboard.checkCurrentAccount() }
-            // 回到 App 时再确认一次：用户可能刚在终端或 Antigravity.app 里换了号（30 秒内确认过就跳过）
+            // 把自动确认开关同步给 Dashboard；只在开启时才在启动时自动确认，默认等用户点击
+            .task {
+                dashboard.autoCheckCurrentAccount = autoCheckCurrentAccount
+                if autoCheckCurrentAccount {
+                    await dashboard.checkCurrentAccount()
+                }
+            }
+            .onChange(of: autoCheckCurrentAccount) { _, enabled in
+                dashboard.autoCheckCurrentAccount = enabled
+            }
+            // 回到 App 时：仅在开启"自动确认"时再确认一次（30 秒内确认过会跳过）
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 Task { await dashboard.recheckCurrentAccount() }
             }
     }
 
-    private func banner(_ text: String, color: Color) -> some View {
-        Label(text, systemImage: "exclamationmark.triangle.fill")
-            .foregroundStyle(color)
-            .padding(8)
-            .frame(maxWidth: .infinity)
-            .background(.bar)
+    private func banner(_ text: String, color: Color, onDismiss: (() -> Void)? = nil) -> some View {
+        HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            Label(text, systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(color)
+                .textSelection(.enabled)
+            Spacer(minLength: 0)
+            if let onDismiss {
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("关闭提示")
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
     }
 
     @ViewBuilder
@@ -74,10 +108,12 @@ struct DashboardView: View {
                         ScrollView {
                             VStack(spacing: 0) {
                                 ForEach(accounts) { account in
-                                    AccountRow(account: account, dashboard: dashboard, now: context.date) {
+                                    AccountRow(account: account, dashboard: dashboard, now: context.date, onSwitch: {
                                         accountSwitch = AccountSwitch(target: account.email, dashboard: dashboard,
                                                                       environment: switchEnvironment)
-                                    }
+                                    }, onLogout: {
+                                        accountLogout = AccountLogout(dashboard: dashboard, environment: switchEnvironment)
+                                    })
                                     .padding(.horizontal, Self.sideInset)
                                     .background(rowBackground(for: account))
                                     .id(account.id)
@@ -124,6 +160,12 @@ struct DashboardView: View {
             .sharedBackgroundVisibility(.hidden)   // 只是状态文字，不要按钮那样的玻璃底
         }
         ToolbarItem {
+            confirmCurrentButton
+        }
+        ToolbarItem {
+            logoutButton
+        }
+        ToolbarItem {
             refreshAllButton
         }
         ToolbarItem {
@@ -131,12 +173,72 @@ struct DashboardView: View {
                 .keyboardShortcut("n", modifiers: .command)
                 .help("添加账号：登录添加（会切换登录，用 CLI 查额度），或手动添加（不切换，用网页查额度）（⌘N）")
         }
+        ToolbarItem {
+            settingsMenu
+        }
+    }
+
+    /// 手动点击确认 agy 现在登录的是哪个号（默认不在切回前台时自动跑 agy）
+    private var confirmCurrentButton: some View {
+        Button {
+            Task { await confirmCurrentAccount() }
+        } label: {
+            if didConfirmCurrent {
+                Label("已确认当前账号", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            } else {
+                Label("确认当前账号", systemImage: "person.crop.circle.badge.checkmark")
+            }
+        }
+        .disabled(!dashboard.canCheckCurrentAccount || dashboard.isRefreshing || dashboard.isSwitching)
+        .keyboardShortcut("k", modifiers: [.command, .shift])
+        .help(dashboard.canCheckCurrentAccount
+              ? "运行 agy login --status 确认本机现在登录的是哪个号（⌘⇧K）"
+              : "未找到 agy 命令行，无法确认当前登录")
+    }
+
+    /// 退出当前登录：打开确认窗口，检查冲突程序后调用官方 `agy logout`
+    private var logoutButton: some View {
+        Button("退出当前登录", systemImage: "rectangle.portrait.and.arrow.right") {
+            accountLogout = AccountLogout(dashboard: dashboard, environment: switchEnvironment)
+        }
+        .disabled(dashboard.isRefreshing || dashboard.isSwitching)
+        .help("运行官方 agy logout，清除本机 agy 和 Antigravity 的当前登录")
+    }
+
+    /// 设置菜单：控制启动与切回前台时是否自动确认当前账号（默认关闭）
+    private var settingsMenu: some View {
+        Menu("设置", systemImage: "gearshape") {
+            Toggle("启动和切回时自动确认当前账号", isOn: $autoCheckCurrentAccount)
+            Divider()
+            Button("确认当前账号", systemImage: "person.crop.circle.badge.checkmark") {
+                Task { await confirmCurrentAccount() }
+            }
+            .disabled(!dashboard.canCheckCurrentAccount || dashboard.isRefreshing || dashboard.isSwitching)
+            Button("退出当前登录…", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                accountLogout = AccountLogout(dashboard: dashboard, environment: switchEnvironment)
+            }
+            .disabled(dashboard.isRefreshing || dashboard.isSwitching)
+        }
+        .help("自动确认开关：关闭时不会在启动或切回前台时自动运行 agy，改为点击「确认当前账号」时确认")
+    }
+
+    private func confirmCurrentAccount() async {
+        await dashboard.checkCurrentAccount()
+        guard dashboard.currentCheckError == nil else { return }
+        didConfirmCurrent = true
+        confirmFeedback?.cancel()
+        confirmFeedback = Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            didConfirmCurrent = false
+        }
     }
 
     /// 工具栏左边的状态文字；没事做时为 nil
     private var toolbarStatus: (text: String, help: String)? {
         if dashboard.isCheckingCurrent {
-            return ("正在确认当前账号…", "问本地 agy 现在登录的是哪个号")
+            return ("正在确认当前账号…", "运行 agy login --status 确认本机现在登录的是哪个号")
         }
         if let progress = dashboard.refreshAllProgress {
             if isCancelling {
@@ -174,6 +276,7 @@ struct DashboardView: View {
 
 // sheet(item:) 要求类型是 Identifiable。class 默认用对象本身的身份当 id
 extension AccountSwitch: @retroactive Identifiable {}
+extension AccountLogout: @retroactive Identifiable {}
 
 #if DEBUG
 #Preview {

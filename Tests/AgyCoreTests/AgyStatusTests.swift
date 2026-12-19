@@ -333,3 +333,67 @@ private actor CallCounter {
     private(set) var count = 0
     func increment() { count += 1 }
 }
+
+/// 只确认当前账号：优先走 `agy login --status`，不启动交互式 PTY。
+@Test(.timeLimit(.minutes(1)))
+func readCurrentEmailUsesLoginStatusWithoutPTY() async throws {
+    let folder = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let script = folder.appendingPathComponent("agy")
+    try """
+        #!/bin/sh
+        if [ "$1 $2" = "login --status" ]; then
+          echo "Signed in as Alice@Example.com (Google OAuth)."
+          exit 0
+        fi
+        exit 9
+        """.write(to: script, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+
+    let email = try await AgyStatusProbe(executable: script.path).readCurrentEmail()
+
+    #expect(email == "alice@example.com")
+}
+
+/// `agy login --status` 退出码 1 时立即报未登录，不用等 15 秒。
+@Test(.timeLimit(.minutes(1)))
+func readCurrentEmailReportsNotLoggedInImmediately() async throws {
+    let folder = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let script = folder.appendingPathComponent("agy")
+    try """
+        #!/bin/sh
+        [ "$1 $2" = "login --status" ] && { echo "Not signed in." >&2; exit 1; }
+        exit 9
+        """.write(to: script, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+
+    await #expect(throws: AgyStatusError.notLoggedIn) {
+        try await AgyStatusProbe(executable: script.path).readCurrentEmail()
+    }
+}
+
+/// 旧版 agy 不支持 `login --status` 时，退回到交互式 statusLine。
+@Test(.timeLimit(.minutes(1)))
+func readCurrentEmailFallsBackToStatusLineWhenUnsupported() async throws {
+    let folder = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let script = folder.appendingPathComponent("agy")
+    try """
+        #!/bin/sh
+        if [ "$1 $2" = "login --status" ]; then
+          echo "unknown flag: --status" >&2
+          exit 1
+        fi
+        [ "$1" = "--settings" ] && [ "$3" = "--log-file" ] || exit 2
+        [ -t 0 ] && [ -t 1 ] || exit 3
+        \(try statusScript())
+        """.write(to: script, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+    let probe = AgyStatusProbe(executable: script.path)
+
+    let email = try await probe.readCurrentEmail()
+
+    #expect(email == "alice@example.com")
+    await probe.waitUntilStopped()
+}

@@ -598,3 +598,44 @@ private final class Clock: @unchecked Sendable {
     try reloaded.load()
     #expect(reloaded.accounts.accounts.map(\.email) == ["c@example.com", "a@example.com", "b@example.com"])
 }
+
+/// 关闭"自动确认当前账号"后，切回前台（recheckCurrentAccount）不会启动 agy；手动点 checkCurrentAccount 仍会立刻确认。
+@MainActor
+@Test func recheckSkipsWhenAutoCheckIsDisabled() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let clock = Clock(now)
+    let agy = FakeAgy([agyStatus("bob@example.com", quota: false)])
+    let dashboard = makeDashboard(FakeFetcher([:]), agy: agy, data: data,
+                                  emails: ["alice@example.com", "bob@example.com"], clock: { clock.now })
+    dashboard.autoCheckCurrentAccount = false
+
+    await dashboard.recheckCurrentAccount()
+    clock.now = now.addingTimeInterval(60)
+    await dashboard.recheckCurrentAccount()
+    #expect(await agy.calls.isEmpty)
+    #expect(dashboard.current == nil)
+
+    await dashboard.checkCurrentAccount()
+    #expect(await agy.calls == [false])
+    #expect(dashboard.isCurrent("bob@example.com"))
+}
+
+/// 退出当前登录后清除内存记录、current.json 与错误提示条。
+@MainActor
+@Test func clearCurrentAccountRemovesSavedCurrent() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let agy = FakeAgy([.failure(.notLoggedIn)])
+    let dashboard = makeDashboard(FakeFetcher([:]), agy: agy, data: data, emails: ["alice@example.com"])
+    dashboard.recordLogin(email: "alice@example.com")
+    await dashboard.checkCurrentAccount()
+    #expect(dashboard.currentCheckError != nil)
+
+    dashboard.clearCurrentAccount()
+
+    #expect(dashboard.current == nil)
+    #expect(!dashboard.isCurrent("alice@example.com"))
+    #expect(dashboard.currentCheckError == nil)
+    #expect(try data.current.load() == nil)
+}

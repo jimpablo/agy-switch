@@ -499,3 +499,181 @@ private func makeDashboard(agy: any AgyStatusReading) -> (Dashboard, AppData) {
     #expect(flow.step == .waitingForCode(loginURL))
     await flow.cancel()
 }
+
+// MARK: - 切换前先退出登录 & 单独退出登录
+
+/// 勾选"登录前先退出当前登录"：按顺序等旧 agy 退出 → 检查冲突程序 → 登出并清空当前账号 → 启动登录 → 打开浏览器。
+@MainActor
+@Test func switchWithLogoutFirstLogsOutBeforeStartingLogin() async throws {
+    let world = FakeWorld()
+    let data = AppData(directory: FileManager.default.temporaryDirectory
+        .appendingPathComponent("AgySwitchTests-\(UUID().uuidString)"))
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let dashboard = Dashboard(data: data, fetcher: NoFetcher(), agy: ExitingAgy(world: world),
+                              environment: DashboardEnvironment(now: { now }))
+    dashboard.addAccount(email: "alice@example.com")
+    dashboard.addAccount(email: "bob@example.com")
+    dashboard.recordLogin(email: "alice@example.com")
+    let session = FakeSession(.success("bob@example.com"))
+    let flow = AccountSwitch(target: "bob@example.com", dashboard: dashboard, environment: SwitchEnvironment(
+        runningApps: {
+            await world.record("runningApps")
+            return []
+        },
+        startLogin: {
+            await world.startLogin()
+            return session
+        },
+        openInChrome: { url, email in await world.open(url, email) },
+        logout: { await world.record("logout") }))
+    flow.logoutFirst = true
+
+    await flow.start()
+    #expect(await world.events == ["agyExited", "runningApps", "logout", "startLogin", "open"])
+    #expect(flow.didLogout)
+    #expect(dashboard.current == nil)
+
+    await flow.submit(code: "code")
+    #expect(flow.step == .succeeded(email: "bob@example.com"))
+    #expect(dashboard.isCurrent("bob@example.com"))
+}
+
+/// 勾选"先退出"且登出成功，但后续授权码失败：提示"当前未登录，可以重试"，重试时不重复运行 logout。
+@MainActor
+@Test func switchWithLogoutFirstRetryDoesNotRepeatLogout() async throws {
+    let (dashboard, data) = makeDashboard()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    dashboard.recordLogin(email: "alice@example.com")
+    let world = FakeWorld()
+    let flow = AccountSwitch(target: "bob@example.com", dashboard: dashboard, environment: SwitchEnvironment(
+        runningApps: { [] },
+        startLogin: {
+            await world.startLogin()
+            return FakeSession(.failure(.failed("invalid_grant")))
+        },
+        openInChrome: { url, email in await world.open(url, email) },
+        logout: { await world.record("logout") }))
+    flow.logoutFirst = true
+
+    await flow.start()
+    await flow.submit(code: "bad")
+
+    guard case .failed(let message) = flow.step else {
+        Issue.record("应该是失败状态，实际是 \(flow.step)")
+        return
+    }
+    #expect(message.contains("invalid_grant"))
+    #expect(message.contains("当前未登录"))
+    #expect(!message.contains("原来的登录保持不变"))
+    #expect(dashboard.current == nil)
+
+    await flow.start()   // 重试：已经登出过了，直接开始新登录
+    #expect(await world.events.filter { $0 == "logout" }.count == 1)
+    #expect(await world.loginsStarted == 2)
+    await flow.cancel()
+}
+
+/// 勾选"先退出"但 logout 失败：不启动登录，保留原当前账号，释放锁。
+@MainActor
+@Test func switchWithLogoutFirstStopsWhenLogoutFails() async throws {
+    let (dashboard, data) = makeDashboard()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    dashboard.recordLogin(email: "alice@example.com")
+    let world = FakeWorld()
+    let flow = AccountSwitch(target: "bob@example.com", dashboard: dashboard, environment: SwitchEnvironment(
+        runningApps: { [] },
+        startLogin: {
+            await world.startLogin()
+            return FakeSession(.success("bob@example.com"))
+        },
+        openInChrome: { url, email in await world.open(url, email) },
+        logout: { throw LoginError.logoutFailed("keyring locked") }))
+    flow.logoutFirst = true
+
+    await flow.start()
+
+    #expect(flow.step == .failed("退出登录失败：keyring locked"))
+    #expect(!flow.didLogout)
+    #expect(await world.loginsStarted == 0)
+    #expect(dashboard.isCurrent("alice@example.com"))
+    #expect(!dashboard.isSwitching)
+}
+
+/// 单独退出登录：检查冲突程序 → 运行 logout → 清除当前账号和 current.json。
+@MainActor
+@Test func standaloneLogoutClearsCurrentAccount() async throws {
+    let world = FakeWorld()
+    let data = AppData(directory: FileManager.default.temporaryDirectory
+        .appendingPathComponent("AgySwitchTests-\(UUID().uuidString)"))
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let dashboard = Dashboard(data: data, fetcher: NoFetcher(), agy: ExitingAgy(world: world),
+                              environment: DashboardEnvironment(now: { now }))
+    dashboard.addAccount(email: "alice@example.com")
+    dashboard.recordLogin(email: "alice@example.com")
+    let flow = AccountLogout(dashboard: dashboard, environment: SwitchEnvironment(
+        runningApps: {
+            await world.record("runningApps")
+            return []
+        },
+        startLogin: { FakeSession(.success("alice@example.com")) },
+        openInChrome: { _, _ in },
+        logout: { await world.record("logout") }))
+
+    #expect(flow.currentEmail == "alice@example.com")
+    #expect(flow.step == .ready)
+
+    await flow.start()
+
+    #expect(flow.step == .succeeded)
+    #expect(await world.events == ["agyExited", "runningApps", "logout"])
+    #expect(dashboard.current == nil)
+    #expect(try data.current.load() == nil)
+    #expect(!dashboard.isSwitching)
+}
+
+/// 单独退出登录：Antigravity 在运行或看板正忙时不执行 logout。
+@MainActor
+@Test func standaloneLogoutBlockedByRunningAppsAndBusy() async throws {
+    let (dashboard, data) = makeDashboard()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    dashboard.recordLogin(email: "alice@example.com")
+    let world = FakeWorld()
+    await world.setRunning(["Antigravity"])
+    let flow = AccountLogout(dashboard: dashboard, environment: SwitchEnvironment(
+        runningApps: { await world.running },
+        startLogin: { FakeSession(.success("alice@example.com")) },
+        openInChrome: { _, _ in },
+        logout: { await world.record("logout") }))
+
+    await flow.start()
+    #expect(flow.step == .appsRunning(["Antigravity"]))
+    #expect(await world.events.isEmpty)
+    #expect(dashboard.isCurrent("alice@example.com"))
+    #expect(!dashboard.isSwitching)
+
+    await world.setRunning([])
+    #expect(dashboard.beginSwitch())
+    await flow.start()
+    #expect(flow.step == .busy)
+    #expect(await world.events.isEmpty)
+    dashboard.endSwitch()
+}
+
+/// 单独退出登录失败：显示原因、保留原记录、交还锁。
+@MainActor
+@Test func standaloneLogoutReportsFailure() async throws {
+    let (dashboard, data) = makeDashboard()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    dashboard.recordLogin(email: "alice@example.com")
+    let flow = AccountLogout(dashboard: dashboard, environment: SwitchEnvironment(
+        runningApps: { [] },
+        startLogin: { FakeSession(.success("alice@example.com")) },
+        openInChrome: { _, _ in },
+        logout: { throw LoginError.logoutFailed("permission denied") }))
+
+    await flow.start()
+
+    #expect(flow.step == .failed("退出登录失败：permission denied"))
+    #expect(dashboard.isCurrent("alice@example.com"))
+    #expect(!dashboard.isSwitching)
+}

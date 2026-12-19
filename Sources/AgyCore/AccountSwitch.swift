@@ -22,13 +22,17 @@ public struct SwitchEnvironment: Sendable {
     public var startLogin: @Sendable () async throws -> any LoginSession
     /// 在这个邮箱的 Chrome profile 里打开网址（切到前台）
     public var openInChrome: @Sendable (URL, String) async throws -> Void
+    /// 退出当前登录（调用官方 `agy logout`）
+    public var logout: @Sendable () async throws -> Void
 
     public init(runningApps: @escaping @Sendable () async -> [String],
                 startLogin: @escaping @Sendable () async throws -> any LoginSession,
-                openInChrome: @escaping @Sendable (URL, String) async throws -> Void) {
+                openInChrome: @escaping @Sendable (URL, String) async throws -> Void,
+                logout: @escaping @Sendable () async throws -> Void = {}) {
         self.runningApps = runningApps
         self.startLogin = startLogin
         self.openInChrome = openInChrome
+        self.logout = logout
     }
 
     /// 真实环境：真的 agy、真的 Chrome。
@@ -56,6 +60,9 @@ public struct SwitchEnvironment: Sendable {
                     "-na", "Google Chrome", "--args", "--profile-email=\(email)", url.absoluteString,
                 ])
                 guard result.exitCode == 0 else { throw WebQuotaError.chromeOpenFailed }
+            },
+            logout: {
+                try await AgyLogin(executable: AgyLogin.locate()).logout()
             })
     }
 }
@@ -88,6 +95,8 @@ public final class AccountSwitch {
         case appsRunning([String])
         /// 正在刷新额度（或已经有一个切换），稍后再试
         case busy
+        /// 正在退出当前登录（用户勾选了"登录前先退出当前登录"）
+        case loggingOut
         /// 正在启动 agy 登录
         case starting
         /// 等用户在浏览器里授权，再把授权码粘贴回来
@@ -101,6 +110,11 @@ public final class AccountSwitch {
     /// 要切换到的账号；nil = 添加账号（登录上哪个号就加哪个）
     public let target: String?
     public private(set) var step: Step = .ready
+    /// 登录前是否先运行 `agy logout` 清除旧凭据（DESIGN §8.1）。
+    /// 默认关闭（直接覆盖，中途取消会保留原来的登录）；开启后严格先登出再登录。
+    public var logoutFirst = false
+    /// 本次流程里是否已经成功执行过 `agy logout`（重试时不重复登出，报错时也不说"原来的登录保持不变"）
+    public private(set) var didLogout = false
     /// 打开 Chrome 失败时的提示（这时可以用"复制链接"）
     public private(set) var openError: String?
 
@@ -161,6 +175,22 @@ public final class AccountSwitch {
             finish(.appsRunning(running))   // 交还锁：用户关掉那些程序后再点"重新检测"
             return
         }
+        if logoutFirst && !didLogout {
+            step = .loggingOut
+            do {
+                try await environment.logout()
+                didLogout = true
+                dashboard.clearCurrentAccount()
+                Logger.switching.notice("Logged out before starting login")
+            } catch {
+                finish(.failed(QuotaDisplay.message(for: error)))
+                return
+            }
+            if closed {
+                finish(nil)
+                return
+            }
+        }
         step = .starting
 
         do {
@@ -178,7 +208,7 @@ public final class AccountSwitch {
                 await openInChrome()
             }
         } catch {
-            finish(.failed(QuotaDisplay.message(for: error)))
+            finish(.failed(failureMessage(for: error)))
         }
     }
 
@@ -213,14 +243,15 @@ public final class AccountSwitch {
                 isQueryingQuota = false
             }
         } catch {
-            finish(.failed(QuotaDisplay.message(for: error)))
+            finish(.failed(failureMessage(for: error)))
         }
     }
 
-    /// 取消（关掉窗口、或者在添加窗口里换到"手动添加"时调用）：原来的登录不变。
-    /// 回到"还没开始"，再点"开始登录"会拿一个新链接。
+    /// 取消（关掉窗口、或者在添加窗口里换到"手动添加"时调用）。
+    /// 未勾选"先退出"时原来的登录不变；正在执行 agy logout 时等它结束再交还锁。
     public func cancel() async {
         closed = true
+        if step == .loggingOut { return }
         let session = self.session
         finish(nil)
         if case .succeeded = step {} else { step = .ready }
@@ -230,6 +261,103 @@ public final class AccountSwitch {
     /// 结束这一轮：丢掉登录进程，交还"切换中"的锁。
     private func finish(_ next: Step?) {
         session = nil
+        if holdsLock {
+            dashboard.endSwitch()
+            holdsLock = false
+        }
+        if let next { step = next }
+    }
+
+    private func failureMessage(for error: any Error) -> String {
+        if didLogout, case LoginError.failed(let reason) = error {
+            return "登录失败：\(reason)\n当前未登录，可以重试。"
+        }
+        return QuotaDisplay.message(for: error)
+    }
+}
+
+/// 单独的退出当前登录流程（DESIGN §8.4）：检查冲突的程序 → 运行官方 `agy logout` → 清除本地当前账号记录。
+@MainActor
+@Observable
+public final class AccountLogout {
+    public enum Step: Equatable, Sendable {
+        /// 等用户确认退出
+        case ready
+        /// 正在检查有没有冲突的程序
+        case checking
+        /// 这些程序在运行，请用户先退出
+        case appsRunning([String])
+        /// 正在刷新额度（或正在切换），稍后再试
+        case busy
+        /// 正在运行 `agy logout`
+        case loggingOut
+        case succeeded
+        case failed(String)
+    }
+
+    /// 打开窗口时看板记录的当前登录邮箱（仅用于提示文案；没记录时为 nil）
+    public let currentEmail: String?
+    public private(set) var step: Step = .ready
+
+    @ObservationIgnored private let dashboard: Dashboard
+    @ObservationIgnored private let environment: SwitchEnvironment
+    @ObservationIgnored private var holdsLock = false
+    @ObservationIgnored private var closed = false
+
+    public init(dashboard: Dashboard, environment: SwitchEnvironment) {
+        self.currentEmail = dashboard.current?.email
+        self.dashboard = dashboard
+        self.environment = environment
+    }
+
+    /// 开始退出（或重试）：检查冲突的程序，然后运行 `agy logout`。
+    public func start() async {
+        guard !holdsLock else { return }
+        closed = false
+        step = .checking
+
+        await dashboard.waitForCurrentCheck()
+        guard !closed else { return }
+        guard dashboard.beginSwitch() else {
+            step = .busy
+            return
+        }
+        holdsLock = true
+        await dashboard.waitForAgyToExit()
+        guard !closed else {
+            finish(nil)
+            return
+        }
+        let running = await environment.runningApps()
+        guard !closed else {
+            finish(nil)
+            return
+        }
+        guard running.isEmpty else {
+            finish(.appsRunning(running))
+            return
+        }
+        step = .loggingOut
+
+        do {
+            try await environment.logout()
+            dashboard.clearCurrentAccount()
+            Logger.switching.notice("Logged out via agy logout")
+            finish(.succeeded)
+        } catch {
+            finish(.failed(QuotaDisplay.message(for: error)))
+        }
+    }
+
+    /// 关掉窗口时调用：如果正在运行 `agy logout`，等它完成后自然交还锁；其余状态立即交还锁。
+    public func cancel() {
+        closed = true
+        if step == .loggingOut { return }
+        finish(nil)
+        if step != .succeeded { step = .ready }
+    }
+
+    private func finish(_ next: Step?) {
         if holdsLock {
             dashboard.endSwitch()
             holdsLock = false

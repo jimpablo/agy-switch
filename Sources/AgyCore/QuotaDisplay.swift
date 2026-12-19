@@ -310,6 +310,8 @@ public enum QuotaDisplay {
             return "agy 没有给出登录链接，请重试。"
         case LoginError.failed(let reason):
             return "登录失败：\(reason)\n原来的登录保持不变，可以重试。"
+        case LoginError.logoutFailed(let reason):
+            return "退出登录失败：\(reason)"
         case LoginError.cancelled:
             return "这次登录已经取消。"
         case AgyStatusError.notLoggedIn:
