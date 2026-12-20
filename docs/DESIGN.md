@@ -103,7 +103,7 @@ AgySwitch 面向同时拥有多个 Google AI Ultra 账号的用户，提供两�
 1. 在虚拟终端（`openpty`，160×40）中以交互模式启动 agy，参数为 `--settings <statusLine 配置> --log-file <临时文件夹>/agy.log`。
 2. statusLine 命令把收到的 JSON 写入环境变量 `AGYSWITCH_STATUS_FILE` 指定的文件。先写入 `.part` 文件再改名，避免读到不完整的内容。
 3. 轮询该文件。只确认账号时，取得 `email` 即可（约 0.5 秒）；查询额度时，等待 `quota` 出现（约 4 秒）。
-   - 刚启动时，即使已经登录，`agent_state` 也是 `authenticating` 且没有邮箱：通常约 0.4 秒，保存的 token 过期时要先刷新，约 5 秒。这个状态持续 15 秒以上，才判定为未登录。整次查询最多等 30 秒。
+   - 刚启动时，即使已经登录，`agent_state` 也是 `authenticating` 且没有邮箱：通常约 0.4 秒，保存的 token 过期时要先刷新，约 5 秒。这个状态持续 15 秒以上时，再用 `agy login --status` 确认一次：它也说未登录，才判定为未登录；它说已登录，提示"这次没能及时完成登录验证"；它报错（如联网校验凭据失败），显示它的原话（§10.7）。整次查询最多等 30 秒。
 4. 取得数据后立即返回。agy 在后台通过 SIGTERM 正常退出（1–4 秒），之后删除临时文件夹。
    - 不直接使用 SIGKILL：agy 启动时会带起用户配置的 MCP 服务，只有正常退出才会一并关闭它们。10 秒后仍未退出才发送 SIGKILL。
    - 再次启动 agy，以及切换账号时检查"agy 是否在运行"之前，先等待上一个 agy 退出。
@@ -607,3 +607,11 @@ scripts/
 - 未登录时运行 `agy -p`：打印登录链接，等待 60 秒（浏览器回调或粘贴授权码），超时后退出。
 - 脱敏后的链接（参数替换为"…"）被点开会得到 Google 的 400 错误。只能展示当前这一轮的真实链接。
 - Antigravity.app 的网页控件只响应前台点击：cua-driver 的后台点击无效，需要 `"delivery_mode": "foreground"`。
+
+### 10.7 网络不稳时的"未登录"（2026-12-20）
+
+- 现象：Antigravity.app 有时一打开就是欢迎登录页，⌘Q 重开又显示已登录；同一晚，看板刷新当前账号时显示"agy 没有登录"，而 `agy login --status` 显示已登录。
+- Antigravity.app 两次显示欢迎页的启动（语言服务器日志每次启动都会被覆盖，用后台脚本逐次复制下来）过程相同：`has_token=true`（本机的登录还在）→ 请求 `https://www.googleapis.com/oauth2/v2/userinfo` 得到 `EOF` → `get_auth_status valid=false` → 欢迎页。同一秒，Clash 的日志里这条请求经 `Google` 分组的中转节点连接超时。网络正常的那次启动是 `valid=true`。
+- 这两次启动时，没有本工具启动的 agy 在运行。本工具不结束 Antigravity 的进程，也不读写凭据。
+- agy 同理：保存的 token 约 1 小时过期，之后启动要先联网刷新、确认身份。网络不通时 statusLine 一直停在 `authenticating`，超过 15 秒就被判为未登录，是误报。因此 §4.3 第 3 步改为先用 `agy login --status` 确认。
+- 排查方法：出现欢迎页时先别关 App，复制 `~/Library/Logs/Antigravity/language_server.log`，看有没有 `userinfo` 的 `EOF` 和 `valid=false`，再对照 Clash 同一时刻的报错。

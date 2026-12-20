@@ -97,10 +97,13 @@ private func temporaryFolder() throws -> URL {
 }
 
 /// 写一个假的 agy：检查参数、检查自己是在终端里运行，记下自己的 pid，然后执行 body。
-private func fakeAgy(in folder: URL, _ body: String) throws -> String {
+/// loginStatus：`agy login --status` 时运行的命令。默认是真 agy 没登录时的样子（2026-12-14 实测）
+private func fakeAgy(in folder: URL, _ body: String,
+                     loginStatus: String = #"echo "Not signed in." >&2; exit 1"#) throws -> String {
     let script = folder.appendingPathComponent("agy")
     try """
         #!/bin/sh
+        if [ "$1 $2" = "login --status" ]; then \(loginStatus); fi
         [ "$1" = "--settings" ] && [ "$3" = "--log-file" ] || exit 2
         [ -t 0 ] && [ -t 1 ] || exit 3
         echo $$ > '\(folder.path)/pid'
@@ -166,18 +169,52 @@ func probeReadsEmailOnly() async throws {
     #expect(!isAlive(try fakePID(in: folder)))
 }
 
-/// 一直是 authenticating、没有邮箱：没登录。
+/// 一直是 authenticating、没有邮箱，`agy login --status` 也说没登录：没登录。
 @Test(.timeLimit(.minutes(1)))
 func probeReportsNotLoggedIn() async throws {
     let folder = try temporaryFolder()
     defer { try? FileManager.default.removeItem(at: folder) }
-    var probe = AgyStatusProbe(executable: try fakeAgy(in: folder, """
-        printf '%s' '{"agent_state":"authenticating"}' > "$AGYSWITCH_STATUS_FILE"
-        exec sleep 30
-        """))
+    var probe = AgyStatusProbe(executable: try fakeAgy(in: folder, stuckAuthenticating))
     probe.loginGrace = .seconds(1)
 
     await #expect(throws: AgyStatusError.notLoggedIn) {
+        try await probe.read(includeQuota: true)
+    }
+}
+
+/// 一直停在 authenticating 的 statusLine（token 过期后联网刷新失败时就是这样）
+private let stuckAuthenticating = """
+    printf '%s' '{"agent_state":"authenticating"}' > "$AGYSWITCH_STATUS_FILE"
+    exec sleep 30
+    """
+
+/// 卡在 authenticating，但 `agy login --status` 说登录着：不是没登录，是这次没验证完（2026-12-20 实测，网络不通）。
+@Test(.timeLimit(.minutes(1)))
+func probeReportsStalledAuthenticationWhenStillSignedIn() async throws {
+    let folder = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    var probe = AgyStatusProbe(executable: try fakeAgy(
+        in: folder, stuckAuthenticating,
+        loginStatus: #"echo "Signed in as alice@example.com (Google OAuth)."; exit 0"#))
+    probe.loginGrace = .seconds(1)
+
+    await #expect(throws: AgyStatusError.authenticationStalled) {
+        try await probe.read(includeQuota: true)
+    }
+}
+
+/// 卡在 authenticating，`agy login --status` 校验凭据时报错：给出 agy 的原话，不说没登录。
+@Test(.timeLimit(.minutes(1)))
+func probeReportsLoginStatusErrorWhenAuthenticationStalls() async throws {
+    let folder = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    var probe = AgyStatusProbe(executable: try fakeAgy(
+        in: folder, stuckAuthenticating,
+        loginStatus: #"echo 'Error: could not verify saved credentials: Post "https://oauth2.googleapis.com/token": EOF' >&2; exit 1"#))
+    probe.loginGrace = .seconds(1)
+
+    await #expect(throws: AgyStatusError.failed(
+        #"could not verify saved credentials: Post "https://oauth2.googleapis.com/token": EOF"#)) {
         try await probe.read(includeQuota: true)
     }
 }

@@ -17,6 +17,9 @@ public enum AgyStatusError: Error, Equatable, Sendable {
     case exited
     /// agy 检查状态时报错（例如刷新过期 token 时网络或代理异常），附带它的原话
     case failed(String)
+    /// agy 是登录着的（`agy login --status` 确认过），但这次启动一直没完成登录验证。
+    /// 常见原因：保存的 token 过期后要联网刷新、确认身份，网络或代理不通（DESIGN §10.7）
+    case authenticationStalled
     /// quota 里没有认识的额度（agy 可能改了格式）
     case unrecognized
 }

@@ -322,6 +322,8 @@ public enum QuotaDisplay {
             return "agy 意外退出了，请稍后重试。"
         case AgyStatusError.failed(let reason):
             return "agy 报错：\(reason)"
+        case AgyStatusError.authenticationStalled:
+            return "agy 是登录着的，但这次没能及时完成登录验证，可能是网络或代理不稳，请稍后重试。"
         case AgyStatusError.unrecognized:
             return "认不出 agy 给出的额度，agy 可能更新了格式。"
         default:

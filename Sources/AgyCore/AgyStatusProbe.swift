@@ -82,7 +82,30 @@ public struct AgyStatusProbe: AgyStatusReading {
         // 放在单独的任务里还有一个好处：调用方被取消（比如关掉了窗口）也不影响，
         // 不会因为等待被打断而直接 SIGKILL、留下用户的 MCP 子进程。
         await processes.stopInBackground(terminal, folder: folder)
-        return try result.get()
+        do {
+            return try result.get()
+        } catch AgyStatusError.notLoggedIn {
+            throw await confirmNotLoggedIn()
+        }
+    }
+
+    /// 一直停在 authenticating 不等于没登录：保存的 token 过期后，agy 要先联网刷新、确认身份，
+    /// 网络或代理不通时就一直卡在这里（2026-12-20 实测：Clash 的中转节点超时，看板误报"agy 没有登录"，
+    /// 同一时间 Antigravity.app 也显示欢迎登录页，DESIGN §10.7）。
+    /// 所以先用官方的 `agy login --status` 再确认一次：真没登录才报没登录；它报错就给出它的原话。
+    private func confirmNotLoggedIn() async -> any Error {
+        let login = AgyLogin(executable: executable, statusTimeout: min(timeout, .seconds(15)))
+        do {
+            switch try await login.checkStatus() {
+            case .signedIn:
+                return AgyStatusError.authenticationStalled
+            case .notLoggedIn, .unsupported:
+                // 旧版 agy 没有 --status，确认不了：保持原来的判断
+                return AgyStatusError.notLoggedIn
+            }
+        } catch {
+            return error
+        }
     }
 
     public func readCurrentEmail() async throws -> String {
