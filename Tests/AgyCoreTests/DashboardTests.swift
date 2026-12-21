@@ -402,9 +402,10 @@ private func makeDashboard(_ fetcher: FakeFetcher, agy: FakeAgy, data: AppData, 
     #expect(!dashboard.isCheckingCurrent && !dashboard.isRefreshing)
 }
 
-/// 确认不了（比如 agy 没登录）：原来的记录不动，显示原因。
+/// 确认出 agy 没登录（比如在 Antigravity.app 里退出了）：这是确定的答案，
+/// 看板上不再有号标成"已登录"，current.json 删除，也不当成"确认失败"提示。
 @MainActor
-@Test func failedCheckKeepsCurrentAccount() async throws {
+@Test func loggedOutCheckClearsCurrentAccount() async throws {
     let data = temporaryData()
     defer { try? FileManager.default.removeItem(at: data.directory) }
     let dashboard = makeDashboard(FakeFetcher([:]), agy: FakeAgy([.failure(.notLoggedIn)]), data: data,
@@ -413,8 +414,27 @@ private func makeDashboard(_ fetcher: FakeFetcher, agy: FakeAgy, data: AppData, 
 
     await dashboard.checkCurrentAccount()
 
+    #expect(dashboard.current == nil)
+    #expect(!dashboard.isCurrent("alice@example.com"))
+    #expect(try data.current.load() == nil)
+    #expect(dashboard.currentCheckError == nil)
+    #expect(dashboard.accounts.accounts.map(\.email) == ["alice@example.com"])
+}
+
+/// 确认不了（比如超时）：原来的记录不动，显示原因。
+@MainActor
+@Test func failedCheckKeepsCurrentAccount() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let dashboard = makeDashboard(FakeFetcher([:]), agy: FakeAgy([.failure(.timedOut)]), data: data,
+                                  emails: ["alice@example.com"])
+    dashboard.recordLogin(email: "alice@example.com")
+
+    await dashboard.checkCurrentAccount()
+
     #expect(dashboard.isCurrent("alice@example.com"))
-    #expect(dashboard.currentCheckError == "没能确认 agy 当前登录的账号：agy 没有登录。")
+    #expect(try data.current.load()?.email == "alice@example.com")
+    #expect(dashboard.currentCheckError?.hasPrefix("没能确认 agy 当前登录的账号：") == true)
 }
 
 /// 确认时遇到校验/网络报错：原来的记录不动，显示 agy 的真实报错，不误报成"没有登录"。
@@ -572,6 +592,42 @@ private func makeDashboard(_ fetcher: FakeFetcher, agy: FakeAgy, data: AppData, 
     #expect(dashboard.snapshots.latest(for: "alice@example.com")?.source == .web)
 }
 
+/// 刷新当前号时 agy 已确认没登录（在别处退出了）：不再标为当前，点的这个号改用网页查。
+@MainActor
+@Test func refreshAfterLogoutElsewhereFallsBackToWeb() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let fetcher = FakeFetcher(["alice@example.com": fetched("alice@example.com")])
+    let agy = FakeAgy([.failure(.notLoggedIn)])
+    let dashboard = makeDashboard(fetcher, agy: agy, data: data, emails: ["alice@example.com"])
+    dashboard.recordLogin(email: "alice@example.com")
+
+    #expect(await dashboard.refresh("alice@example.com") == .fetched)
+
+    #expect(dashboard.current == nil)
+    #expect(try data.current.load() == nil)
+    #expect(await agy.calls == [true])
+    #expect(await fetcher.calls == ["alice@example.com"])
+    #expect(dashboard.snapshots.latest(for: "alice@example.com")?.source == .web)
+    #expect(dashboard.status(of: "alice@example.com") == .idle)
+}
+
+/// 刷新当前号时 agy 报错（网络、代理）：不能断定退出了，仍是当前号，显示原因，不改用网页。
+@MainActor
+@Test func refreshAgyErrorKeepsCurrentAccount() async throws {
+    let data = temporaryData()
+    defer { try? FileManager.default.removeItem(at: data.directory) }
+    let fetcher = FakeFetcher([:])
+    let agy = FakeAgy([.failure(.authenticationStalled)])
+    let dashboard = makeDashboard(fetcher, agy: agy, data: data, emails: ["alice@example.com"])
+    dashboard.recordLogin(email: "alice@example.com")
+
+    #expect(await dashboard.refresh("alice@example.com") == .failed)
+
+    #expect(dashboard.isCurrent("alice@example.com"))
+    #expect(await fetcher.calls.isEmpty)
+}
+
 /// 本地 agy 只防连点：10 秒内不重复查，过了 10 秒（哪怕不到 1 分钟）就再查。
 @MainActor
 @Test func agyCooldownIsTenSeconds() async throws {
@@ -642,7 +698,7 @@ private final class Clock: @unchecked Sendable {
 @Test func clearCurrentAccountRemovesSavedCurrent() async throws {
     let data = temporaryData()
     defer { try? FileManager.default.removeItem(at: data.directory) }
-    let agy = FakeAgy([.failure(.notLoggedIn)])
+    let agy = FakeAgy([.failure(.timedOut)])
     let dashboard = makeDashboard(FakeFetcher([:]), agy: agy, data: data, emails: ["alice@example.com"])
     dashboard.recordLogin(email: "alice@example.com")
     await dashboard.checkCurrentAccount()

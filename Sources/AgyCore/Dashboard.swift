@@ -174,6 +174,12 @@ public final class Dashboard {
         do {
             setCurrent(try await agy.readCurrentEmail())
             currentCheckError = nil
+        } catch AgyStatusError.notLoggedIn {
+            // 确认出来就是没登录（比如在 Antigravity.app 里退出了，两者共用一份登录）：
+            // 这是确定的答案，不是"确认失败"，看板上不再有号标成"已登录"（DESIGN §8.3）。
+            // 网络、代理报错是 .failed / .authenticationStalled，走下面保留原记录。
+            setLoggedOut()
+            currentCheckError = nil
         } catch {
             currentCheckError = "没能确认 agy 当前登录的账号：\(QuotaDisplay.message(for: error))"
         }
@@ -231,6 +237,14 @@ public final class Dashboard {
         }
         guard current?.email != email else { return }
         current = CurrentAccount(email: email, since: environment.now())
+        save()
+    }
+
+    /// agy 确认没有登录：清掉当前账号和 current.json。
+    private func setLoggedOut() {
+        lastCurrentCheck = environment.now()
+        guard current != nil else { return }
+        current = nil
         save()
     }
 
@@ -322,6 +336,13 @@ public final class Dashboard {
                     return .fetched
                 }
                 // agy 登录的已经不是这个号（在别处换过号）：这个号改用网页查，按网页的 1 分钟规则
+                if isRecent(email) {
+                    statuses[email] = .idle
+                    return .recent
+                }
+            } catch AgyStatusError.notLoggedIn {
+                // agy 已确认没登录（在别处退出了）：这个号不再是当前账号，同样改用网页查
+                setLoggedOut()
                 if isRecent(email) {
                     statuses[email] = .idle
                     return .recent
