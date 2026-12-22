@@ -1,7 +1,7 @@
 # 测试样例（fixtures）
 
-额度页（`https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Models`）网页内容区的读取结果，
-用作 `QuotaPageParser` 的输入。
+额度页（`https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Usage`，
+2026-12-21 改版前是 `settingsScreen=Models`）网页内容区的读取结果，用作 `QuotaPageParser` 的输入。
 
 ## 格式
 
@@ -20,6 +20,19 @@ JSON 数组。每一项是网页内容区（AXWebArea）里的一个元素，保
 
 ## 各样例
 
+### 改版后（2026-12-21）
+
+额度单独成了设置里的 "Usage" 页，面板标题是 "Usage"，额度行的写法没变（DESIGN §10.3）。
+用 cua-driver 0.82.1 的 elements 格式实际读取（脱敏后）：
+
+| 文件 | 等级 | 覆盖的情况 |
+|---|---|---|
+| `quota-page-usage.json` | 5x | 两组都用了一部分；Claude/GPT 周额度显示 `100%` 但说明文字是 "used some"（四舍五入）。包含背景内容，末尾有加载完时的 "Usage settings loaded" |
+| `quota-page-usage-20x-exhausted.json` | 20x | Claude/GPT 周额度用完（`0%`），5 小时额度"暂不适用"（没有百分比）。只有设置面板 |
+
+### 改版前（2026-11-30）
+
+面板标题是 "Models & Usage"，解析器仍然认（以防新版分批上线）。
 全部来自 2026-11-30 用 cua-driver 0.69.0 实际读取的页面（脱敏后）：
 
 | 文件 | 等级 | 覆盖的情况 |
@@ -50,6 +63,7 @@ JSON 数组。每一项是网页内容区（AXWebArea）里的一个元素，保
 - 姓名：从账号按钮（"姓名 姓名 邮箱"）中找出页面显示的全名，全文替换全名和名字 →
   `Alice Example` / `Alice` 等。问候语的写法有多种（"Hey …"、"Welcome back, …"、"Good to see you, …"），
   不能只靠匹配问候语格式。
+- 侧边栏里的对话标题、远程电脑名（"…, Offline"）→ `Example Conversation`、`example-mac`。
 - 替换后扫描：邮箱前缀、全名中的每个词都不能再出现。
 
 页面改版后需要重新采集时，按同样的格式和规则生成新文件。

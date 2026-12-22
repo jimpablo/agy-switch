@@ -77,11 +77,11 @@ AgySwitch 面向同时拥有多个 Google AI Ultra 账号的用户，提供两�
 每个账号都走同一套固定流程，不经过任何 AI 模型。
 
 1. 记录 Chrome 每个窗口中的标签页标题。
-2. 执行 `open -g -na "Google Chrome" --args --profile-email=<邮箱> <额度页地址>`。额度页地址是 `https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Models`。
+2. 执行 `open -g -na "Google Chrome" --args --profile-email=<邮箱> <额度页地址>`。额度页地址是 `https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Usage`（2026-12-21 改版前是 `settingsScreen=Models`，见 10.3）。
    - Chrome 按邮箱找到对应的 profile：该 profile 已有窗口时新开一个标签页，没有窗口时新开一个窗口。
    - 邮箱不属于任何 profile 时，Chrome 忽略该参数，在最近使用的 profile 中打开。第 5 步的邮箱核对会发现这种情况。
 3. 对比打开前后的标题，找出新增的标签页（规则见 10.4）。
-4. 轮询网页内容区，直到设置面板 "Models & Usage" 出现并解析成功，最多等待约 25 秒。
+4. 轮询网页内容区，直到设置面板的额度页 "Usage"（改版前是 "Models & Usage"）出现并解析成功，最多等待约 25 秒。
    - 面板没有出现时，关闭标签页并重新打开一次。仍然失败时，提示用户先在该账号的 Chrome 中手动打开一次网页版 Antigravity，完成首次设置。
    - 页面出现登录、条款确认、身份验证等内容时，解析失败，按失败处理，不做任何操作。
 5. 解析邮箱、套餐和两组额度。页面上的邮箱必须与登记的邮箱一致，否则丢弃结果。
@@ -480,7 +480,7 @@ scripts/
 
 ## 10. 实测记录
 
-开发过程中验证过的外部行为。测试环境：macOS 27、Chrome 158、cua-driver 0.69.0、agy 1.5.20–1.5.30、Antigravity.app 2.36.0–2.40.0。
+开发过程中验证过的外部行为。测试环境：macOS 27、Chrome 158、cua-driver 0.69.0–0.82.1、agy 1.5.20–1.5.30、Antigravity.app 2.36.0–2.40.0。
 
 ### 10.1 Chrome 与 `--profile-email`
 
@@ -505,7 +505,7 @@ scripts/
 
 样例见 `Tests/AgyCoreTests/Fixtures/`。
 
-- 网页内容区的范围不固定：有时包含侧边栏、对话输入框等背景内容（约 62 个元素），有时只有设置面板（约 33 个）。解析时以 "Models & Usage" 为锚点，不依赖位置。
+- 网页内容区的范围不固定：有时包含侧边栏、对话输入框等背景内容（约 62 个元素，改版后约 72 个），有时只有设置面板（约 33 个，改版后约 34 个）。解析时以额度面板的标题（"Usage"，改版前是 "Models & Usage"）为锚点，不依赖位置。
 - 每个分组的结构：标题（AXHeading）→ "Weekly Limit Remaining" →（说明文字）→ "NN%" → "Five Hour Limit Remaining" →（说明文字）→（"NN%"）。满额时没有说明文字；周额度用完时，5 小时那一行没有百分比。
 - 说明文字的六种开头（必须出现在对应的行）：
 
@@ -533,6 +533,13 @@ scripts/
 - 首次访问：没有打开过网页版的账号，第一次打开时设置面板常常不出现（有时会弹出公告，或展开"选择模型"菜单），重新打开一次即正常。实测约七成账号需要重开一次。之后每次都能一次成功。
 - 页面上的问候语和账号按钮包含真实姓名。采集样例时，姓名和邮箱都要脱敏。
 - 页面上有 "Refresh quota and credits data" 按钮，按约束不点击。
+- 2026-12-21 改版（实测两个 5x 号、一个 20x 号）：
+  - 设置面板的侧栏改为分组（PREFERENCES / AGENT / SYSTEM），原来的 "Models" 拆成 "Models" 和 "Usage" 两页。额度在 "Usage" 页，地址改为 `settingsScreen=Usage`。
+  - 旧地址 `settingsScreen=Models` 现在打开模型设置（Orchestrator / Executor 模型），没有额度。0.4.3 及之前的版本因此找不到额度面板，每个号都报"额度面板没有打开"。
+  - 面板标题从 "Models & Usage" 改为 "Usage"（读到的标题连着刷新按钮的文字："Usage Refresh quota and credits data"），说明文字改为 "Manage your plan, model quota, and credits."。
+  - 分组标题、额度行、说明文字、百分比、套餐文字都没有变化。账号按钮仍在面板标题前面，再往前的标题变成侧栏的 "SYSTEM"。
+  - 页面加载完时，末尾会短暂多出一句 "Usage settings loaded"（读屏播报），不影响解析。
+  - 解析器两个标题都认，以防新版是分批上线的。去掉刷新按钮的文字后必须和标题完全一致，不按前缀判断：设置里还有一页就叫 "Models"。
 
 ### 10.4 页面读取方式
 

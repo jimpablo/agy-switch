@@ -1,0 +1,290 @@
+[
+  {
+    "role": "AXLink",
+    "text": "New Conversation"
+  },
+  {
+    "role": "AXButton",
+    "text": "Automations"
+  },
+  {
+    "role": "AXLink",
+    "text": "Plugins"
+  },
+  {
+    "role": "AXButton",
+    "text": "Remote Control"
+  },
+  {
+    "role": "AXHeading",
+    "text": "Projects"
+  },
+  {
+    "role": "AXButton",
+    "text": "Projects"
+  },
+  {
+    "role": "AXPopUpButton",
+    "text": "Display Options"
+  },
+  {
+    "role": "AXButton",
+    "text": "Create New Project"
+  },
+  {
+    "role": "AXHeading",
+    "text": "example-mac, Offline"
+  },
+  {
+    "role": "AXHeading",
+    "text": "Conversations"
+  },
+  {
+    "role": "AXButton",
+    "text": "Conversations"
+  },
+  {
+    "role": "AXButton",
+    "text": "New Conversation"
+  },
+  {
+    "role": "AXLink",
+    "text": "Example Conversation"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Example Conversation"
+  },
+  {
+    "role": "AXButton",
+    "text": "Archive conversation"
+  },
+  {
+    "role": "AXButton",
+    "text": "Pin conversation"
+  },
+  {
+    "role": "AXPopUpButton",
+    "text": "More options"
+  },
+  {
+    "role": "AXButton",
+    "text": "Settings"
+  },
+  {
+    "role": "AXComboBox",
+    "text": "All conversations"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "All conversations"
+  },
+  {
+    "role": "AXLink",
+    "text": "Download Desktop App"
+  },
+  {
+    "role": "AXHeading",
+    "text": "Good to see you, Alice. What's next?"
+  },
+  {
+    "role": "AXPopUpButton",
+    "text": "Select project, current: No Project"
+  },
+  {
+    "role": "AXTextArea",
+    "text": "Message input"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Ask anything, @ to mention, / for actions"
+  },
+  {
+    "role": "AXPopUpButton",
+    "text": "Add Context"
+  },
+  {
+    "role": "AXPopUpButton",
+    "text": "Select model, current: Gemini Neon High"
+  },
+  {
+    "role": "AXPopUpButton",
+    "text": "Agent permissions preset selector, current: Turbo"
+  },
+  {
+    "role": "AXButton",
+    "text": "Record voice memo"
+  },
+  {
+    "role": "AXButton",
+    "text": "Start Voice mode"
+  },
+  {
+    "role": "AXImage",
+    "text": ""
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Antigravity"
+  },
+  {
+    "role": "AXButton",
+    "text": "Toggle Sidebar"
+  },
+  {
+    "role": "AXButton",
+    "text": "Search Conversations"
+  },
+  {
+    "role": "AXButton",
+    "text": "Toggle Side Panel"
+  },
+  {
+    "role": "AXButton",
+    "text": "Send feedback"
+  },
+  {
+    "role": "AXButton",
+    "text": "Close"
+  },
+  {
+    "role": "AXComboBox",
+    "text": "Search settings"
+  },
+  {
+    "role": "AXHeading",
+    "text": "PREFERENCES"
+  },
+  {
+    "role": "AXButton",
+    "text": "General"
+  },
+  {
+    "role": "AXButton",
+    "text": "Appearance"
+  },
+  {
+    "role": "AXButton",
+    "text": "Voice"
+  },
+  {
+    "role": "AXButton",
+    "text": "Keyboard Shortcuts"
+  },
+  {
+    "role": "AXHeading",
+    "text": "AGENT"
+  },
+  {
+    "role": "AXButton",
+    "text": "Models"
+  },
+  {
+    "role": "AXButton",
+    "text": "Usage"
+  },
+  {
+    "role": "AXButton",
+    "text": "Permissions"
+  },
+  {
+    "role": "AXHeading",
+    "text": "SYSTEM"
+  },
+  {
+    "role": "AXButton",
+    "text": "Environments"
+  },
+  {
+    "role": "AXButton",
+    "text": "Give Feedback"
+  },
+  {
+    "role": "AXButton",
+    "text": "Alice Example Alice Example alice@example.com"
+  },
+  {
+    "role": "AXHeading",
+    "text": "Usage Refresh quota and credits data"
+  },
+  {
+    "role": "AXButton",
+    "text": "Refresh quota and credits data"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Manage your plan, model quota, and credits."
+  },
+  {
+    "role": "AXHeading",
+    "text": "Plan"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Your plan: Google AI Ultra"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "You can upgrade to a higher Google AI Ultra plan to receive the highest rate limits."
+  },
+  {
+    "role": "AXLink",
+    "text": "Upgrade"
+  },
+  {
+    "role": "AXHeading",
+    "text": "Gemini Models"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Weekly Limit Remaining"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "You have used some of your weekly limit, it will fully refresh in 5 days, 1 hour."
+  },
+  {
+    "role": "AXStaticText",
+    "text": "32%"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Five Hour Limit Remaining"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "You have used some of your 5-hour limit, it will fully refresh in 4 hours, 58 minutes."
+  },
+  {
+    "role": "AXStaticText",
+    "text": "99%"
+  },
+  {
+    "role": "AXHeading",
+    "text": "Claude and GPT models"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Weekly Limit Remaining"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "You have used some of your weekly limit, it will fully refresh in 2 days, 11 hours."
+  },
+  {
+    "role": "AXStaticText",
+    "text": "100%"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Five Hour Limit Remaining"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "100%"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Usage settings loaded"
+  }
+]

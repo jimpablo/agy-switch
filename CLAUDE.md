@@ -91,8 +91,10 @@ Releases are DMGs on GitHub Releases (no Homebrew yet, DESIGN §9). The version 
 
 ```sh
 open -g -na "Google Chrome" --args --profile-email=<email> \
-  "https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Models"
+  "https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Usage"
 ```
+
+Since the 2026-12-21 redesign the quota is on the "Usage" settings screen (panel heading "Usage", formerly "Models & Usage"); `settingsScreen=Models` now shows model settings without quota (DESIGN §10.3).
 
 1. Chrome picks the profile itself. An unknown email is silently ignored and the page opens in the last-used profile, so always verify the email shown on the page.
 2. Read the page via `cua-driver call get_window_state` with `tree_format: "elements"`. An element belongs to the web content only if its `parent_index` chain reaches the AXWebArea.

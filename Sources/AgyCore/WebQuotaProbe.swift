@@ -36,7 +36,8 @@ public struct WebQuotaResult: Sendable, Equatable {
 }
 
 struct WebQuotaProbe: Sendable {
-    static let quotaURL = URL(string: "https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Models")!
+    /// 2026-12-21 改版后额度在 "Usage" 页；原来的 `settingsScreen=Models` 现在打开的是模型设置，没有额度。
+    static let quotaURL = URL(string: "https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Usage")!
 
     /// 各个等待环节的次数和间隔。实测：约 3 秒出现新标签页，约 11 秒面板就绪（DESIGN §10）。
     struct Timing: Sendable {

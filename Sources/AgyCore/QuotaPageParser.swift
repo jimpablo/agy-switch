@@ -30,7 +30,7 @@ public struct QuotaPage: Sendable, Equatable {
 
 /// 页面不是预期的样子。宁可明确报错，也不猜测。
 public enum QuotaPageError: Error, Equatable, Sendable {
-    /// 找不到额度面板（"Models & Usage"）：设置面板没有打开。
+    /// 找不到额度面板（"Usage"）：设置面板没有打开。
     case settingsPanelNotOpen
     /// 面板打开了，但页面显示 "No quota information available."。
     case noQuotaInformation
@@ -39,6 +39,14 @@ public enum QuotaPageError: Error, Equatable, Sendable {
 }
 
 public enum QuotaPageParser {
+    /// 额度面板的标题：
+    /// - "Usage"：2026-12-21 改版后，额度单独成了设置里的一页（`settingsScreen=Usage`）；
+    /// - "Models & Usage"：改版前，模型和额度在同一页。保留它，以防新版是分批上线的。
+    static let panelTitles = ["Usage", "Models & Usage"]
+
+    /// 面板标题里还包着刷新按钮，所以读到的标题是 "Usage Refresh quota and credits data"。
+    static let refreshButtonText = "Refresh quota and credits data"
+
     /// 两个模型分组的标题，按页面上的顺序。
     static let groupNames = ["Gemini Models", "Claude and GPT models"]
 
@@ -52,9 +60,7 @@ public enum QuotaPageParser {
     public static func parse(_ elements: [PageElement], fetchedAt: Date) throws -> QuotaPage {
         // 1. 以额度面板的标题为锚点。内容区有时还带着背景内容（侧边栏、输入框），
         //    所以不能按固定位置取，只能先找到这个标题。
-        guard let anchor = elements.firstIndex(where: {
-            $0.role == "AXHeading" && $0.text.hasPrefix("Models & Usage")
-        }) else {
+        guard let anchor = elements.firstIndex(where: isPanelHeading) else {
             throw QuotaPageError.settingsPanelNotOpen
         }
         // 标题之后才是额度面板的内容。转成 Array，下标从 0 重新开始，后面好处理。
@@ -76,10 +82,21 @@ public enum QuotaPageParser {
         )
     }
 
+    /// 是不是额度面板的标题：去掉刷新按钮的文字后，必须和已知的标题完全一样。
+    /// 不用前缀判断：改版后设置里还有 "Models" 页，以后也可能有别的 "Usage …" 标题。
+    static func isPanelHeading(_ element: PageElement) -> Bool {
+        guard element.role == "AXHeading" else { return false }
+        var title = element.text
+        if title.hasSuffix(" " + refreshButtonText) {
+            title.removeLast(refreshButtonText.count + 1)
+        }
+        return panelTitles.contains(title)
+    }
+
     // MARK: - 账号和套餐
 
     /// 账号按钮在额度面板标题的前面，文字形如 "Alice Example Alice Example alice@example.com"。
-    /// 只在设置面板里找：从锚点往前，遇到上一个标题（"Settings"）就停，
+    /// 只在设置面板里找：从锚点往前，遇到上一个标题（改版后是侧栏的 "SYSTEM"，之前是 "Settings"）就停，
     /// 这样不会误取背景内容（例如对话标题）里出现的邮箱。
     private static func accountEmail(in elements: [PageElement], before anchor: Int) -> String? {
         for element in elements[..<anchor].reversed() {

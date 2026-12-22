@@ -64,6 +64,63 @@ private func at(days: Int = 0, hours: Int = 0, minutes: Int = 0) -> ResetTime {
     #expect(claude.windows.first?.reset == at(days: 1, hours: 1))
 }
 
+// MARK: - 2026-12-21 改版后的页面：额度单独成了设置里的 "Usage" 页
+
+/// 改版后额度行的写法没变，变的是面板标题（"Models & Usage" → "Usage"）和设置侧栏。
+/// 这个样例带背景内容，末尾还多一句 "Usage settings loaded"（读屏播报，加载完后会消失）。
+@Test func parsesUsageScreen() throws {
+    let page = try QuotaPageParser.parse(loadPageElements("quota-page-usage"), fetchedAt: fetchedAt)
+
+    #expect(page.accountEmail == "alice@example.com")
+    #expect(page.plan == "Google AI Ultra")
+    #expect(page.detectedTier == .ultra5x)
+    #expect(page.groups == [
+        QuotaGroup(name: "Gemini Models", windows: [
+            QuotaWindow(kind: .weekly, remainingFraction: 0.32, status: .available,
+                        detail: "You have used some of your weekly limit, it will fully refresh in 5 days, 1 hour.",
+                        reset: at(days: 5, hours: 1)),
+            QuotaWindow(kind: .fiveHour, remainingFraction: 0.99, status: .available,
+                        detail: "You have used some of your 5-hour limit, it will fully refresh in 4 hours, 58 minutes.",
+                        reset: at(hours: 4, minutes: 58)),
+        ]),
+        QuotaGroup(name: "Claude and GPT models", windows: [
+            // 显示 100% 但说 "used some"：四舍五入，确实用过
+            QuotaWindow(kind: .weekly, remainingFraction: 1.0, status: .available,
+                        detail: "You have used some of your weekly limit, it will fully refresh in 2 days, 11 hours.",
+                        reset: at(days: 2, hours: 11)),
+            QuotaWindow(kind: .fiveHour, remainingFraction: 1.0, status: .available, detail: nil, reset: nil),
+        ]),
+    ])
+}
+
+@Test func parsesUsageScreen20xExhausted() throws {
+    let page = try QuotaPageParser.parse(loadPageElements("quota-page-usage-20x-exhausted"), fetchedAt: fetchedAt)
+
+    #expect(page.accountEmail == "carol@example.com")
+    #expect(page.detectedTier == .ultra20x)
+    #expect(page.groups.first?.windows.map(\.remainingFraction) == [0.08, 0.98])
+    #expect(page.groups.last?.windows == [
+        QuotaWindow(kind: .weekly, remainingFraction: 0.0, status: .exhausted,
+                    detail: "You have hit your weekly limit, it refreshes in 3 days, 5 hours. If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier.",
+                    reset: at(days: 3, hours: 5)),
+        QuotaWindow(kind: .fiveHour, remainingFraction: nil, status: .notApplicable,
+                    detail: "You have hit your weekly limit, the 5-hour limit does not currently apply. Your weekly limit will fully refresh in 3 days, 5 hours.",
+                    reset: nil),
+    ])
+}
+
+/// 只认完整的面板标题：以 "Usage" 开头的其他标题不算。
+@Test(arguments: ["Usage statistics", "Usage Refresh", "Models"])
+func otherHeadingsAreNotThePanel(heading: String) {
+    let elements = [
+        PageElement(role: "AXHeading", text: heading),
+        PageElement(role: "AXHeading", text: "Gemini Models"),
+    ]
+    #expect(throws: QuotaPageError.settingsPanelNotOpen) {
+        try QuotaPageParser.parse(elements, fetchedAt: fetchedAt)
+    }
+}
+
 /// 把样例里的说明文字和百分比换掉，造出样例里没有的状态。
 private func replacingTexts(in fixture: String, _ replacements: [String: String]) throws -> [PageElement] {
     try loadPageElements(fixture).map { PageElement(role: $0.role, text: replacements[$0.text] ?? $0.text) }
@@ -157,7 +214,7 @@ func planOnTheSameLineAsLabel(fixture: String, tier: Tier) throws {
 
 @Test func noQuotaInformationIsReported() {
     let elements = [
-        PageElement(role: "AXHeading", text: "Models & Usage Refresh quota and credits data"),
+        PageElement(role: "AXHeading", text: "Usage Refresh quota and credits data"),
         PageElement(role: "AXStaticText", text: "No quota information available."),
     ]
     #expect(throws: QuotaPageError.noQuotaInformation) {
@@ -168,7 +225,7 @@ func planOnTheSameLineAsLabel(fixture: String, tier: Tier) throws {
 /// 页面改版（或不是英文）：面板还在，但认不出额度行。
 @Test func changedWordingIsUnrecognized() {
     let elements = [
-        PageElement(role: "AXHeading", text: "Models & Usage Refresh quota and credits data"),
+        PageElement(role: "AXHeading", text: "Usage Refresh quota and credits data"),
         PageElement(role: "AXHeading", text: "Gemini Models"),
         PageElement(role: "AXStaticText", text: "Weekly quota left"),
         PageElement(role: "AXStaticText", text: "56%"),

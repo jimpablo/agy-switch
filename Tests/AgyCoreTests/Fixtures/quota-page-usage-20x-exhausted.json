@@ -1,0 +1,138 @@
+[
+  {
+    "role": "AXButton",
+    "text": "Close"
+  },
+  {
+    "role": "AXComboBox",
+    "text": "Search settings"
+  },
+  {
+    "role": "AXHeading",
+    "text": "PREFERENCES"
+  },
+  {
+    "role": "AXButton",
+    "text": "General"
+  },
+  {
+    "role": "AXButton",
+    "text": "Appearance"
+  },
+  {
+    "role": "AXButton",
+    "text": "Voice"
+  },
+  {
+    "role": "AXButton",
+    "text": "Keyboard Shortcuts"
+  },
+  {
+    "role": "AXHeading",
+    "text": "AGENT"
+  },
+  {
+    "role": "AXButton",
+    "text": "Models"
+  },
+  {
+    "role": "AXButton",
+    "text": "Usage"
+  },
+  {
+    "role": "AXButton",
+    "text": "Permissions"
+  },
+  {
+    "role": "AXHeading",
+    "text": "SYSTEM"
+  },
+  {
+    "role": "AXButton",
+    "text": "Environments"
+  },
+  {
+    "role": "AXButton",
+    "text": "Give Feedback"
+  },
+  {
+    "role": "AXButton",
+    "text": "Carol Example Carol Example carol@example.com"
+  },
+  {
+    "role": "AXHeading",
+    "text": "Usage Refresh quota and credits data"
+  },
+  {
+    "role": "AXButton",
+    "text": "Refresh quota and credits data"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Manage your plan, model quota, and credits."
+  },
+  {
+    "role": "AXHeading",
+    "text": "Plan"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Your plan: Google AI Ultra"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "You are subscribed to the best Google AI plan."
+  },
+  {
+    "role": "AXHeading",
+    "text": "Gemini Models"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Weekly Limit Remaining"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "You have used some of your weekly limit, it will fully refresh in 1 day, 10 hours."
+  },
+  {
+    "role": "AXStaticText",
+    "text": "8%"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Five Hour Limit Remaining"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "You have used some of your 5-hour limit, it will fully refresh in 2 hours, 32 minutes."
+  },
+  {
+    "role": "AXStaticText",
+    "text": "98%"
+  },
+  {
+    "role": "AXHeading",
+    "text": "Claude and GPT models"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Weekly Limit Remaining"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "You have hit your weekly limit, it refreshes in 3 days, 5 hours. If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier."
+  },
+  {
+    "role": "AXStaticText",
+    "text": "0%"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Five Hour Limit Remaining"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "You have hit your weekly limit, the 5-hour limit does not currently apply. Your weekly limit will fully refresh in 3 days, 5 hours."
+  }
+]

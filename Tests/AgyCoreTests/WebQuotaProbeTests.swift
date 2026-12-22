@@ -221,7 +221,7 @@ private func makeProbe(_ chrome: FakeChrome) -> WebQuotaProbe {
 
 @Test func reportsUnrecognizedPage() async throws {
     let changed = [
-        PageElement(role: "AXHeading", text: "Models & Usage Refresh quota and credits data"),
+        PageElement(role: "AXHeading", text: "Usage Refresh quota and credits data"),
         PageElement(role: "AXHeading", text: "Gemini Models"),
         PageElement(role: "AXStaticText", text: "Weekly quota left"),
     ]
@@ -288,7 +288,7 @@ func findsTheOneNewTab(before: [String], now: [String], selected: Int?, expected
 
     #expect(await runner.calls == [[
         "/usr/bin/open", "-g", "-na", "Google Chrome", "--args", "--profile-email=alice@example.com",
-        "https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Models",
+        "https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Usage",
     ]])
 }
 
