@@ -234,6 +234,18 @@ private func makeProbe(_ chrome: FakeChrome) -> WebQuotaProbe {
     #expect(await chrome.titles(of: userWindow) == ["Inbox"])
 }
 
+/// 设置开在别的页面上（网页改版了）：重开也没用，直接报错，并关掉自己的标签页。
+@Test func reportsOtherSettingsScreenWithoutReopening() async throws {
+    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]], openIn: userWindow,
+                            pagesForEachOpen: [[try loadPageElements("quota-page-models-screen")]])
+
+    await #expect(throws: WebQuotaError.page(.otherSettingsScreen)) {
+        try await makeProbe(chrome).fetch(email: "alice@example.com")
+    }
+    #expect(await chrome.openedEmails.count == 1)
+    #expect(await chrome.titles(of: userWindow) == ["Inbox"])
+}
+
 @Test func reportsMissingTab() async throws {
     let chrome = FakeChrome(windows: [userWindow: ["Inbox"]], openIn: userWindow, pagesForEachOpen: [])
 

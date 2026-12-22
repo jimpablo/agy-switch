@@ -231,6 +231,7 @@ func showsQueryAge(secondsAgo: TimeInterval, text: String) {
 
 @Test func explainsFailuresWithNextStep() {
     #expect(QuotaDisplay.message(for: WebQuotaError.panelNotOpen).contains("手动打开一次网页版"))
+    #expect(QuotaDisplay.message(for: WebQuotaError.page(.otherSettingsScreen)).contains("改版"))
     #expect(QuotaDisplay.message(for: WebQuotaError.accountMismatch).contains("profile"))
     #expect(QuotaDisplay.message(for: CuaDriverError.commandFailed(exitCode: 1, message: "daemon not running"))
         .contains("CuaDriver.app"))

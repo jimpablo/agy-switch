@@ -32,6 +32,9 @@ public struct QuotaPage: Sendable, Equatable {
 public enum QuotaPageError: Error, Equatable, Sendable {
     /// 找不到额度面板（"Usage"）：设置面板没有打开。
     case settingsPanelNotOpen
+    /// 设置面板打开了，显示的却是别的设置页：网址或页面改版了。
+    /// 2026-12-21 改版后，旧地址 `settingsScreen=Models` 打开的就是模型设置页。
+    case otherSettingsScreen
     /// 面板打开了，但页面显示 "No quota information available."。
     case noQuotaInformation
     /// 面板打开了，但认不出额度行：页面可能改版了，或者不是英文。
@@ -61,6 +64,11 @@ public enum QuotaPageParser {
         // 1. 以额度面板的标题为锚点。内容区有时还带着背景内容（侧边栏、输入框），
         //    所以不能按固定位置取，只能先找到这个标题。
         guard let anchor = elements.firstIndex(where: isPanelHeading) else {
+            // 账号按钮只在设置面板的侧栏里：有它，说明设置打开了，只是不在额度页。
+            // 加载中不会误报：实测读到侧栏时，额度页的标题已经在了，只是额度数据还没到。
+            if elements.contains(where: { accountEmail(onButton: $0) != nil }) {
+                throw QuotaPageError.otherSettingsScreen
+            }
             throw QuotaPageError.settingsPanelNotOpen
         }
         // 标题之后才是额度面板的内容。转成 Array，下标从 0 重新开始，后面好处理。
@@ -101,13 +109,19 @@ public enum QuotaPageParser {
     private static func accountEmail(in elements: [PageElement], before anchor: Int) -> String? {
         for element in elements[..<anchor].reversed() {
             if element.role == "AXHeading" { break }
-            if element.role == "AXButton",
-               let lastWord = element.text.split(separator: " ").last,
-               looksLikeEmail(lastWord) {
-                return String(lastWord)
-            }
+            if let email = accountEmail(onButton: element) { return email }
         }
         return nil
+    }
+
+    /// 账号按钮上的邮箱：按钮文字的最后一个词像邮箱时返回它。
+    private static func accountEmail(onButton element: PageElement) -> String? {
+        guard element.role == "AXButton",
+              let lastWord = element.text.split(separator: " ").last,
+              looksLikeEmail(lastWord) else {
+            return nil
+        }
+        return String(lastWord)
     }
 
     private static func looksLikeEmail(_ text: Substring) -> Bool {

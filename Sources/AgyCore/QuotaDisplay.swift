@@ -290,6 +290,8 @@ public enum QuotaDisplay {
             return "页面上的账号不是这个邮箱：Chrome 里可能没有这个账号的 profile。"
         case WebQuotaError.page(.noQuotaInformation):
             return "页面显示没有额度信息。"
+        case WebQuotaError.page(.otherSettingsScreen):
+            return "设置面板打开了，但不是额度页：网页可能改版了。"
         case WebQuotaError.page:
             return "认不出页面内容，页面可能改版了。"
         case ChromeWindowError.webAreaMismatch:

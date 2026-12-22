@@ -1,0 +1,118 @@
+[
+  {
+    "role": "AXButton",
+    "text": "Close"
+  },
+  {
+    "role": "AXComboBox",
+    "text": "Search settings"
+  },
+  {
+    "role": "AXHeading",
+    "text": "PREFERENCES"
+  },
+  {
+    "role": "AXButton",
+    "text": "General"
+  },
+  {
+    "role": "AXButton",
+    "text": "Appearance"
+  },
+  {
+    "role": "AXButton",
+    "text": "Voice"
+  },
+  {
+    "role": "AXButton",
+    "text": "Keyboard Shortcuts"
+  },
+  {
+    "role": "AXHeading",
+    "text": "AGENT"
+  },
+  {
+    "role": "AXButton",
+    "text": "Models"
+  },
+  {
+    "role": "AXButton",
+    "text": "Usage"
+  },
+  {
+    "role": "AXButton",
+    "text": "Permissions"
+  },
+  {
+    "role": "AXHeading",
+    "text": "SYSTEM"
+  },
+  {
+    "role": "AXButton",
+    "text": "Environments"
+  },
+  {
+    "role": "AXButton",
+    "text": "Give Feedback"
+  },
+  {
+    "role": "AXButton",
+    "text": "Alice Example Alice Example alice@example.com"
+  },
+  {
+    "role": "AXHeading",
+    "text": "Models"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Configure model selection and orchestrator routing."
+  },
+  {
+    "role": "AXHeading",
+    "text": "Orchestrator Settings"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Choose the models Orchestrator uses. A larger, smarter orchestrator model with a faster, cheaper executor gives high quality for fewer tokens."
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Orchestrator Model"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Plans the work, makes design decisions, and reviews the result. Pick a top-tier model. You can also pick one per conversation from the Orchestrator row in the model menu."
+  },
+  {
+    "role": "AXPopUpButton",
+    "text": "Orchestrator Model Gemini Neon High"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Gemini Neon"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "High"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Executor Model"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Carries out the plan: searches, edits, builds, and tests. Pick a faster, cheaper model."
+  },
+  {
+    "role": "AXPopUpButton",
+    "text": "Executor Model Gemini Helium High"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "Gemini Helium"
+  },
+  {
+    "role": "AXStaticText",
+    "text": "High"
+  }
+]

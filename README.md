@@ -81,7 +81,10 @@ xattr -dr com.apple.quarantine /Applications/AgySwitch.app
 ## 常见问题
 
 **提示"额度面板没有打开"**
-这个账号可能是第一次访问网页版 Antigravity，页面先显示了欢迎页。在它的 Chrome profile 里手动打开一次 [antigravity.google.com](https://antigravity.google.com)，然后再刷新。
+这个账号可能是第一次访问网页版 Antigravity，页面先显示了欢迎页。在它的 Chrome profile 里手动打开一次 [antigravity.google.com](https://antigravity.google.com)，然后再刷新。如果每个账号都这样，多半是网页改版了，请升级到最新版本。
+
+**提示"设置面板打开了，但不是额度页"**
+Antigravity 网页改版了，AgySwitch 找不到额度在哪一页。请升级到最新版本；最新版本也这样时，请在 Issues 里反馈。
 
 **提示"页面上的账号不是这个邮箱"**
 Chrome 里没有登录这个邮箱的 profile，于是用了最近使用的那个。先为这个账号建一个 profile 并登录。

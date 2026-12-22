@@ -102,6 +102,7 @@ Since the 2026-12-21 redesign the quota is on the "Usage" settings screen (panel
    - Skip an AXStaticText whose parent is an AXHeading or AXLink; it repeats the parent's text.
    - Cross-check: every element counted as web content must also have `in_web_content: true`, or the read is rejected. Do not reject by role: web pages contain AXRadioButton too.
    - Only the settings panel counts as "ready". The first visit of a profile may not open it, so reopen once.
+   - If settings is open on another screen (the sidebar's account button is there but no "Usage" heading), report `otherSettingsScreen` ("网页可能改版了") without reopening; that is how the old URL failed after the redesign.
 3. Close only our own tab by pressing its tab-strip "Close" button. Never use Cmd+W.
    - Our tab is the one tab title that wasn't there before `open` (if several differ, the selected one). Strip the ` - Memory usage …` suffix before comparing.
    - Only press Close if the tab title contains "antigravity".

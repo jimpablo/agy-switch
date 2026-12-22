@@ -29,6 +29,7 @@ JSON 数组。每一项是网页内容区（AXWebArea）里的一个元素，保
 |---|---|---|
 | `quota-page-usage.json` | 5x | 两组都用了一部分；Claude/GPT 周额度显示 `100%` 但说明文字是 "used some"（四舍五入）。包含背景内容，末尾有加载完时的 "Usage settings loaded" |
 | `quota-page-usage-20x-exhausted.json` | 20x | Claude/GPT 周额度用完（`0%`），5 小时额度"暂不适用"（没有百分比）。只有设置面板 |
+| `quota-page-models-screen.json` | 5x | 反例：旧地址 `settingsScreen=Models` 现在打开的模型设置页。设置面板开着，但没有额度。解析器应报"不是额度页"，不能报"面板没打开" |
 
 ### 改版前（2026-11-30）
 

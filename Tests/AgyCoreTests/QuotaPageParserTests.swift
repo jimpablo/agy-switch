@@ -212,6 +212,15 @@ func planOnTheSameLineAsLabel(fixture: String, tier: Tier) throws {
     }
 }
 
+/// 设置面板打开了，但显示的是别的设置页：2026-12-21 改版后，旧地址 `settingsScreen=Models` 打开的就是这样的模型设置页。
+/// 不能报"面板没打开"（那会让用户去做首次设置），要说清楚是网页变了。
+@Test func otherSettingsScreenIsReported() throws {
+    let elements = try loadPageElements("quota-page-models-screen")
+    #expect(throws: QuotaPageError.otherSettingsScreen) {
+        try QuotaPageParser.parse(elements, fetchedAt: fetchedAt)
+    }
+}
+
 @Test func noQuotaInformationIsReported() {
     let elements = [
         PageElement(role: "AXHeading", text: "Usage Refresh quota and credits data"),
