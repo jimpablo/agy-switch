@@ -9,4 +9,6 @@ import os
 extension Logger {
     /// 切换账号
     static let switching = Logger(subsystem: "io.github.jimpablo.AgySwitch", category: "switch")
+    /// 网页查额度：找没找到新窗口、关没关掉
+    static let quota = Logger(subsystem: "io.github.jimpablo.AgySwitch", category: "quota")
 }

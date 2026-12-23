@@ -76,17 +76,18 @@ AgySwitch 面向同时拥有多个 Google AI Ultra 账号的用户，提供两�
 
 每个账号都走同一套固定流程，不经过任何 AI 模型。
 
-1. 记录 Chrome 每个窗口中的标签页标题。
-2. 执行 `open -g -na "Google Chrome" --args --profile-email=<邮箱> <额度页地址>`。额度页地址是 `https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Usage`（2026-12-21 改版前是 `settingsScreen=Models`，见 10.3）。
-   - Chrome 按邮箱找到对应的 profile：该 profile 已有窗口时新开一个标签页，没有窗口时新开一个窗口。
+1. 记录 Chrome 已有的窗口。
+2. 执行 `open -g -na "Google Chrome" --args --new-window --profile-email=<邮箱> <额度页地址>`。额度页地址是 `https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Usage`（2026-12-21 改版前是 `settingsScreen=Models`，见 10.3）。
+   - Chrome 按邮箱找到对应的 profile，并单独新开一个窗口，不管该 profile 是否已有窗口。不在用户的窗口中新开标签页，原因见 10.1。
    - 邮箱不属于任何 profile 时，Chrome 忽略该参数，在最近使用的 profile 中打开。第 5 步的邮箱核对会发现这种情况。
-3. 对比打开前后的标题，找出新增的标签页（规则见 10.4）。
+3. 找出打开前不存在、并且只有一个标签页的窗口。用户原有的窗口不读取，也不操作。
 4. 轮询网页内容区，直到设置面板的额度页 "Usage"（改版前是 "Models & Usage"）出现并解析成功，最多等待约 25 秒。
    - 面板没有出现时，关闭标签页并重新打开一次。仍然失败时，提示用户先在该账号的 Chrome 中手动打开一次网页版 Antigravity，完成首次设置。
    - 设置面板打开了，显示的却是别的设置页（侧栏里有账号按钮，但没有额度页的标题）时，不重开，提示网页可能改版了。2026-12-21 改版后的旧地址就是这样（10.3）。
    - 页面出现登录、条款确认、身份验证等内容时，解析失败，按失败处理，不做任何操作。
 5. 解析邮箱、套餐和两组额度。页面上的邮箱必须与登记的邮箱一致，否则丢弃结果。
-6. 点击该标签页在标签栏上的关闭按钮，再读取一次，确认已经关闭。标题中不含 "antigravity" 时不点击。
+6. 点击该标签页在标签栏上的关闭按钮，窗口随之关闭；再读取一次，确认已经关闭。窗口中不止一个标签页，或标题中不含 "antigravity" 时不点击。
+   - 找不到窗口、没能关闭时，系统日志（category `quota`）记录窗口和标签页的数量、没关闭的原因，不记标题和邮箱。
 7. 保存快照。
 
 ### 4.2 查询时的焦点（FocusRestorer）
@@ -126,9 +127,9 @@ AgySwitch 面向同时拥有多个 Google AI Ultra 账号的用户，提供两�
 
 - 刷新全部不并行查询，原因如下：
   - 多个账号在同一时刻从同一台电脑访问，最接近"程序批量操作多账号"的特征；
-  - cua-driver 每次读取都会让之前的元素 token 失效，并行读取会互相干扰，"打开后新增一个标签页"的判断也不再成立；
+  - cua-driver 每次读取都会让之前的元素 token 失效，并行读取会互相干扰，"打开后新增一个窗口"的判断也不再成立；
   - 逐个查询的耗时可以接受：每个账号约 12 秒（含间隔），20 个账号约 4 分钟。
-- 刷新与切换互斥。查询流程依靠"新增的标签页"识别自己的标签页，而切换时用户正在 Chrome 中登录，两者同时进行可能认错标签页。
+- 刷新与切换互斥。查询流程依靠"新增的窗口"识别自己的标签页，而切换时用户正在 Chrome 中登录，两者同时进行可能认错标签页。
 - App 启动时、以及之后回到 App 时，只向 agy 确认当前登录的账号（约 1 秒），不查询额度，不属于自动刷新。回到 App 时，30 秒内确认过就跳过。
 
 ## 5. 架构
@@ -141,7 +142,7 @@ Sources/AgyCore/            核心逻辑（Swift Package，不依赖界面，可
   ChromeWindowState.swift   cua-driver 返回的元素 → 标签页列表和网页内容
   CuaDriverClient.swift     调用 `cua-driver call …`
   CommandRunner.swift       运行外部命令
-  ChromeTabs.swift          识别新增的标签页，只关闭自己的标签页
+  ChromeTabs.swift          识别自己打开的新窗口，只关闭自己的标签页
   WebQuotaProbe.swift       网页查询流程（4.1）
   FocusRestorer.swift       查询时把焦点还给用户（4.2）
   AgyStatus.swift           statusLine JSON → 邮箱和额度（纯函数）
@@ -482,14 +483,18 @@ scripts/
 
 ## 10. 实测记录
 
-开发过程中验证过的外部行为。测试环境：macOS 27、Chrome 158、cua-driver 0.69.0–0.82.1、agy 1.5.20–1.5.30、Antigravity.app 2.36.0–2.40.0。
+开发过程中验证过的外部行为。测试环境：macOS 27、Chrome 158–159、cua-driver 0.69.0–0.84.1、agy 1.5.20–1.5.30、Antigravity.app 2.36.0–2.40.0。
 
 ### 10.1 Chrome 与 `--profile-email`
 
 - `open -g -na "Google Chrome" --args --profile-email=<邮箱> <地址>` 在该邮箱对应 profile 的已有窗口中新开一个标签页；该 profile 没有窗口时新开一个窗口，里面只有这一个标签页。
 - 邮箱不属于任何 profile 时，Chrome 不报错，在最近使用的 profile 中打开。
 - 用这个参数打开 `chrome://` 内部页面不可靠，不用于任何判断。
-- 两次查询同时进行时，同一个 profile 中会同时新增两个标签页，两边都无法识别自己的标签页，也都不会关闭。查询必须串行。
+- 两次查询同时进行时，会同时新增两个窗口，无法识别哪个是自己的。查询必须串行。
+- 加上 `--new-window` 后，总是单独新开一个窗口，里面只有这一个标签页（2026-12-23，Chrome 159）。目标 profile 有没有窗口都一样，不会多出空窗口；与 `--profile-email` 一起使用有效。
+- 改用单独窗口的原因：2026-12-23，一个窗口中有 30 多个标签页的账号，第一次查询成功但标签页没有关掉，15 分钟后再查提示"没找到新打开的标签页"。
+  - 没关掉：标签页很窄时，Chrome 不再提供标签页的 "Close" 按钮。窗口宽 1512 时，12 个标签页都有按钮，16 个时只有选中的有；用户的窗口中（32 个以上）连选中的也没有，原因未查明。
+  - 没找到：当时要求标签页数量正好比打开前多 1 个，但 40 轮读取都不满足。可能是同时有标签页被关闭；当时没有日志，无法证实。
 
 ### 10.2 查询时的焦点
 
@@ -552,13 +557,13 @@ scripts/
 - 标题（AXHeading）和链接（AXLink）下各有一个文字相同的 AXStaticText，解析时跳过。
 - 元素文字：AXStaticText 的文字在 `value` 中，标题、按钮和链接的文字在 `title` 中。其他元素的 `value` 不一定是字符串。
 - 标签页是 `subrole` 为 AXTabButton 的 AXRadioButton。新开的标签页 `selected` 为 true。标题形如 "Antigravity - Memory usage - 271 MB"，比较前要去掉 " - Memory usage" 及之后的部分。网页内的 ARIA 选项卡也可能是这种角色，识别浏览器标签页时要排除网页内容中的元素。
-- 识别新增的标签页：标签页数量必须正好多一个，按标题计数比较。其他标签页恰好改了标题（例如未读数变化）时，不一致的会多于一个，此时取其中 `selected` 为 true 的那个。
+- 识别自己的标签页：打开前不存在、并且只有一个标签页的窗口。Chrome 的气泡、菜单也会列为窗口，但其中没有标签页。
 - 关闭标签页：
   - 关闭按钮是 `parent_index` 指向该标签页的 AXButton "Close"，用它的 `element_token` 点击，后台点击即可。
   - token 只在同一 session 的下一次 `get_window_state` 之前有效。读取后要立即点击；`get_window_state` 和 `click` 必须使用相同的 `session`。
   - 点击返回 `"effect": "unverifiable"`，需要重新读取，确认标签页（或整个窗口）已经消失。
 - cua-driver 返回 `elements_complete: false` 时，额度部分仍然完整。
-- 读取一个 Chrome 窗口约 0.1–0.2 秒（不截图）。一次网页查询约 3 秒出现新标签页，其余时间主要花在页面加载上。
+- 读取一个 Chrome 窗口约 0.1–0.2 秒（不截图）。一次网页查询约 0.5–3 秒出现新窗口，其余时间主要花在页面加载上。
 
 ### 10.5 本地 agy 的 statusLine
 

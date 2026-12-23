@@ -6,7 +6,7 @@ import Testing
 
 // MARK: - 模拟的 Chrome
 
-/// 模拟的 Chrome：记录每个窗口里的标签页，`open` 时新开一个标签页，它的内容随着每次读取逐步"加载"。
+/// 模拟的 Chrome：记录每个窗口里的标签页，`open` 时新开一个窗口，页面内容随着每次读取逐步"加载"。
 /// 和真实的 cua-driver 一样：每次读取都会让上一次读取发出的 token 失效。
 private actor FakeChrome: QuotaBrowser {
     struct Tab {
@@ -18,12 +18,14 @@ private actor FakeChrome: QuotaBrowser {
     }
 
     private(set) var windowTabs: [ChromeWindow: [Tab]]
-    /// 每次 open 时，新标签页依次显示的内容。用完之后 open 不再产生标签页
+    /// 每次 open 时，新标签页依次显示的内容。用完之后 open 什么都不打开
     private var pagesForEachOpen: [[[PageElement]?]]
-    /// 新标签页出现在哪个窗口；nil = 新开一个窗口（该 profile 还没有窗口）
-    private let openIn: ChromeWindow?
-    /// 为 true 时，每次读取都会改变用户第一个标签页的标题（比如邮箱未读数在变）
-    private let userTitleKeepsChanging: Bool
+    /// 为 true 时，每次列出窗口，用户的窗口都会多一个标签页（用户正在用 Chrome）
+    private let userKeepsOpeningTabs: Bool
+    /// 新标签页上有没有 "Close" 按钮
+    private let hasCloseButton: Bool
+    /// 和新标签页在同一个窗口里的其他标签页（用户拖进来的）
+    private let extraTabs: [String]
     /// 新标签页的标题
     private let openedTabTitle: String
 
@@ -37,8 +39,9 @@ private actor FakeChrome: QuotaBrowser {
     /// 最近一次读取发出的 token → (窗口, 标签页 id)
     private var validTokens: [String: (ChromeWindow, Int)] = [:]
 
-    init(windows: [ChromeWindow: [String]], openIn: ChromeWindow?, pagesForEachOpen: [[[PageElement]?]],
-         userTitleKeepsChanging: Bool = false, openedTabTitle: String = "Antigravity") {
+    init(windows: [ChromeWindow: [String]], pagesForEachOpen: [[[PageElement]?]],
+         userKeepsOpeningTabs: Bool = false, hasCloseButton: Bool = true, extraTabs: [String] = [],
+         openedTabTitle: String = "Antigravity") {
         var id = 0
         windowTabs = windows.mapValues { titles in
             titles.map { title in
@@ -47,9 +50,10 @@ private actor FakeChrome: QuotaBrowser {
                            pages: [[PageElement(role: "AXStaticText", text: "Someone else's page")]])
             }
         }
-        self.openIn = openIn
         self.pagesForEachOpen = pagesForEachOpen
-        self.userTitleKeepsChanging = userTitleKeepsChanging
+        self.userKeepsOpeningTabs = userKeepsOpeningTabs
+        self.hasCloseButton = hasCloseButton
+        self.extraTabs = extraTabs
         self.openedTabTitle = openedTabTitle
     }
 
@@ -68,16 +72,21 @@ private actor FakeChrome: QuotaBrowser {
         openedEmails.append(profileEmail)
         guard !pagesForEachOpen.isEmpty else { return }   // 什么都没打开
 
-        let window = openIn ?? ChromeWindow(pid: 1, windowID: 900 + openedEmails.count)
-        var tabs = windowTabs[window] ?? []
-        for index in tabs.indices { tabs[index].isSelected = false }
+        let window = ChromeWindow(pid: 1, windowID: 900 + openedEmails.count)
+        windowTabs[window] = extraTabs.map { makeTab($0, isSelected: false, pages: [nil]) }
+            + [makeTab(openedTabTitle, isSelected: true, pages: pagesForEachOpen.removeFirst())]
+    }
+
+    private func makeTab(_ title: String, isSelected: Bool, pages: [[PageElement]?]) -> Tab {
         nextID += 1
-        tabs.append(Tab(id: nextID, title: openedTabTitle, isSelected: true, pages: pagesForEachOpen.removeFirst()))
-        windowTabs[window] = tabs
+        return Tab(id: nextID, title: title, isSelected: isSelected, pages: pages)
     }
 
     func windows() async throws -> [ChromeWindow] {
-        windowTabs.keys.sorted { $0.windowID < $1.windowID }
+        if userKeepsOpeningTabs {
+            windowTabs[userWindow]?.append(makeTab("New Tab", isSelected: false, pages: [nil]))
+        }
+        return windowTabs.keys.sorted { $0.windowID < $1.windowID }
     }
 
     func state(of window: ChromeWindow) async throws -> ChromeWindowState {
@@ -90,9 +99,6 @@ private actor FakeChrome: QuotaBrowser {
         readCount += 1
         validTokens = [:]   // 新的读取让旧 token 全部失效
 
-        if userTitleKeepsChanging, let first = tabs.indices.first, tabs[first].title.hasPrefix("Inbox") {
-            tabs[first].title = "Inbox (\(readCount))"
-        }
         var webArea: [PageElement]?
         for index in tabs.indices where tabs[index].isSelected {
             webArea = tabs[index].pages[0]
@@ -103,7 +109,8 @@ private actor FakeChrome: QuotaBrowser {
         let stateTabs = tabs.map { tab in
             let token = "s\(readCount):\(tab.id)"
             validTokens[token] = (window, tab.id)
-            return ChromeWindowState.Tab(title: tab.title, isSelected: tab.isSelected, closeButtonToken: token)
+            return ChromeWindowState.Tab(title: tab.title, isSelected: tab.isSelected,
+                                         closeButtonToken: hasCloseButton ? token : nil)
         }
         return ChromeWindowState(tabs: stateTabs, webArea: webArea)
     }
@@ -142,7 +149,7 @@ private func makeProbe(_ chrome: FakeChrome) -> WebQuotaProbe {
 @Test func fetchesQuotaAndClosesOwnTab() async throws {
     let inUse = try loadPageElements("quota-page-in-use")
     let notOpen = try loadPageElements("quota-page-settings-not-open")
-    let chrome = FakeChrome(windows: [userWindow: ["Inbox", "Docs"]], openIn: userWindow,
+    let chrome = FakeChrome(windows: [userWindow: ["Inbox", "Docs"]],
                             pagesForEachOpen: [[nil, notOpen, inUse]])   // 页面逐步加载
 
     let result = try await makeProbe(chrome).fetch(email: "alice@example.com")
@@ -156,33 +163,50 @@ private func makeProbe(_ chrome: FakeChrome) -> WebQuotaProbe {
     #expect(await chrome.openedEmails == ["alice@example.com"])
 }
 
-/// 该 profile 没有窗口时，Chrome 新开一个窗口；关掉唯一的标签页，窗口也一起关闭。
-@Test func closesTheNewWindowItOpened() async throws {
-    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]], openIn: nil,
-                            pagesForEachOpen: [[try loadPageElements("quota-page-in-use")]])
+/// 关掉唯一的标签页，窗口也一起关闭；没有别的 Chrome 窗口时也一样。
+@Test(arguments: [[:], [userWindow: ["Inbox"]]])
+func closesTheNewWindowItOpened(windows: [ChromeWindow: [String]]) async throws {
+    let chrome = FakeChrome(windows: windows, pagesForEachOpen: [[try loadPageElements("quota-page-in-use")]])
 
     let result = try await makeProbe(chrome).fetch(email: "alice@example.com")
 
     #expect(result.closedOwnTab)
-    #expect(try await chrome.windows() == [userWindow])
+    #expect(try await chrome.windows() == Array(windows.keys))
 }
 
-/// 别的标签页标题一直在变（比如未读数），仍然能认出并关掉自己的标签页。
-@Test func toleratesOtherTabsChangingTitle() async throws {
-    let chrome = FakeChrome(windows: [userWindow: ["Inbox", "Docs"]], openIn: userWindow,
+/// 用户的窗口里标签页很多，而且查询期间一直在开新的：不影响认出和关掉自己的窗口。
+/// 2026-12-23 以前在用户的窗口里新开标签页，这种情况会报"没找到"，或者查完关不掉。
+@Test func ignoresWhatHappensInTheUsersWindow() async throws {
+    let userTabs = (1...32).map { "Page \($0)" }
+    let chrome = FakeChrome(windows: [userWindow: userTabs],
                             pagesForEachOpen: [[nil, try loadPageElements("quota-page-in-use")]],
-                            userTitleKeepsChanging: true)
+                            userKeepsOpeningTabs: true)
 
     let result = try await makeProbe(chrome).fetch(email: "alice@example.com")
 
     #expect(result.closedOwnTab)
-    #expect(await chrome.titles(of: userWindow)?.count == 2)
+    let left = try #require(await chrome.titles(of: userWindow))
+    #expect(Array(left.prefix(32)) == userTabs)
+    #expect(left.dropFirst(32).allSatisfy { $0 == "New Tab" })
+    #expect(await chrome.pressCount == 1)
+}
+
+/// 标签页上没有 Close 按钮：额度照样有效，只是如实说没关掉。
+@Test func keepsTheQuotaWhenTheTabCannotBeClosed() async throws {
+    let chrome = FakeChrome(windows: [:], pagesForEachOpen: [[try loadPageElements("quota-page-in-use")]],
+                            hasCloseButton: false)
+
+    let result = try await makeProbe(chrome).fetch(email: "alice@example.com")
+
+    #expect(result.snapshot.groups.count == 2)
+    #expect(!result.closedOwnTab)
+    #expect(await chrome.pressCount == 0)
 }
 
 // MARK: - 设置面板没出现：重开一次
 
 @Test func reopensOnceWhenPanelIsMissing() async throws {
-    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]], openIn: userWindow, pagesForEachOpen: [
+    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]], pagesForEachOpen: [
         [try loadPageElements("quota-page-settings-not-open")],
         [try loadPageElements("quota-page-in-use")],
     ])
@@ -196,7 +220,7 @@ private func makeProbe(_ chrome: FakeChrome) -> WebQuotaProbe {
 
 @Test func givesUpAfterSecondMissingPanel() async throws {
     let notOpen = try loadPageElements("quota-page-settings-not-open")
-    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]], openIn: userWindow,
+    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]],
                             pagesForEachOpen: [[notOpen], [notOpen], [notOpen]])
 
     await #expect(throws: WebQuotaError.panelNotOpen) {
@@ -210,7 +234,7 @@ private func makeProbe(_ chrome: FakeChrome) -> WebQuotaProbe {
 
 /// 页面显示的是别的账号（Chrome 找不到这个邮箱的 profile，在最近用过的 profile 里打开了）。
 @Test func rejectsPageOfAnotherAccount() async throws {
-    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]], openIn: userWindow,
+    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]],
                             pagesForEachOpen: [[try loadPageElements("quota-page-both-exhausted")]])   // bob
 
     await #expect(throws: WebQuotaError.accountMismatch) {
@@ -225,7 +249,7 @@ private func makeProbe(_ chrome: FakeChrome) -> WebQuotaProbe {
         PageElement(role: "AXHeading", text: "Gemini Models"),
         PageElement(role: "AXStaticText", text: "Weekly quota left"),
     ]
-    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]], openIn: userWindow, pagesForEachOpen: [[changed]])
+    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]], pagesForEachOpen: [[changed]])
 
     await #expect(throws: WebQuotaError.page(.unrecognizedLayout)) {
         try await makeProbe(chrome).fetch(email: "alice@example.com")
@@ -236,7 +260,7 @@ private func makeProbe(_ chrome: FakeChrome) -> WebQuotaProbe {
 
 /// 设置开在别的页面上（网页改版了）：重开也没用，直接报错，并关掉自己的标签页。
 @Test func reportsOtherSettingsScreenWithoutReopening() async throws {
-    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]], openIn: userWindow,
+    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]],
                             pagesForEachOpen: [[try loadPageElements("quota-page-models-screen")]])
 
     await #expect(throws: WebQuotaError.page(.otherSettingsScreen)) {
@@ -247,7 +271,7 @@ private func makeProbe(_ chrome: FakeChrome) -> WebQuotaProbe {
 }
 
 @Test func reportsMissingTab() async throws {
-    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]], openIn: userWindow, pagesForEachOpen: [])
+    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]], pagesForEachOpen: [])
 
     await #expect(throws: WebQuotaError.tabNotFound) {
         try await makeProbe(chrome).fetch(email: "alice@example.com")
@@ -255,32 +279,23 @@ private func makeProbe(_ chrome: FakeChrome) -> WebQuotaProbe {
     #expect(await chrome.pressCount == 0)   // 没找到自己的标签页，就什么都不点
 }
 
-// MARK: - 认出新标签页
+// MARK: - 认出自己的窗口
 
-/// (打开前的标题, 现在的标题, 正在显示的标签页, 应认出的位置)
-private let newTabCases: [(before: [String], now: [String], selected: Int?, expected: Int?)] = [
-    (["A", "B"], ["A", "B", "Antigravity"], 2, 2),
-    (["A", "A"], ["A", "Antigravity", "A"], 1, 1),     // 标题重复也能认出
-    ([], ["Antigravity"], 0, 0),                       // 新窗口
-    (["A"], ["A"], 0, nil),                            // 没有新标签页
-    (["A"], ["A", "B", "C"], 2, nil),                  // 多了两个：认不出就不认
-    (["A", "B"], ["X", "B", "Antigravity"], 2, 2),     // A 改了标题：取正在显示的那个
-    (["A", "B"], ["X", "B", "Antigravity"], 1, nil),   // 正在显示的不在候选里
-    (["A", "B"], ["X", "B", "Antigravity"], nil, nil), // 没有正在显示的
-]
+/// 新窗口里不止一个标签页：认不出哪个是我们的，不读也不关。
+@Test func doesNotClaimAWindowWithOtherTabs() async throws {
+    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]],
+                            pagesForEachOpen: [[try loadPageElements("quota-page-in-use")]], extraTabs: ["Docs"])
 
-@Test(arguments: newTabCases)
-func findsTheOneNewTab(before: [String], now: [String], selected: Int?, expected: Int?) {
-    let tabs = now.enumerated().map { index, title in
-        ChromeWindowState.Tab(title: title, isSelected: index == selected, closeButtonToken: nil)
+    await #expect(throws: WebQuotaError.tabNotFound) {
+        try await makeProbe(chrome).fetch(email: "alice@example.com")
     }
-    #expect(ChromeTabs.newTabIndex(before: before, now: tabs) == expected)
+    #expect(await chrome.pressCount == 0)
 }
 
 /// 最后一道保险：标题看起来不是额度页（比如跳到了登录页），就不点关闭。
 @Test func neverClosesATabThatDoesNotLookLikeOurs() async throws {
     let signIn = [PageElement(role: "AXHeading", text: "Sign in")]
-    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]], openIn: userWindow,
+    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]],
                             pagesForEachOpen: [[signIn], [signIn]], openedTabTitle: "Sign in - Google Accounts")
 
     await #expect(throws: WebQuotaError.panelNotOpen) {
@@ -299,7 +314,8 @@ func findsTheOneNewTab(before: [String], now: [String], selected: Int?, expected
     try await browser.open(WebQuotaProbe.quotaURL, profileEmail: "alice@example.com")
 
     #expect(await runner.calls == [[
-        "/usr/bin/open", "-g", "-na", "Google Chrome", "--args", "--profile-email=alice@example.com",
+        "/usr/bin/open", "-g", "-na", "Google Chrome", "--args", "--new-window",
+        "--profile-email=alice@example.com",
         "https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Usage",
     ]])
 }
@@ -308,14 +324,21 @@ func findsTheOneNewTab(before: [String], now: [String], selected: Int?, expected
 
 private let otherWindow = ChromeWindow(pid: 1, windowID: 20)
 
-/// 有窗口读不出来：报错让用户知道（比如 CuaDriver.app 没在运行），不当成"没找到"。
-@Test func quotaProbeReportsAnUnreadableWindow() async throws {
-    let chrome = FakeChrome(windows: [userWindow: ["Inbox"], otherWindow: ["Mail"]], openIn: userWindow,
-                            pagesForEachOpen: [[nil]])
+/// 用户的窗口读不出来：与我们无关，照常查询。
+@Test func ignoresAnUnreadableUserWindow() async throws {
+    let chrome = FakeChrome(windows: [userWindow: ["Inbox"], otherWindow: ["Mail"]],
+                            pagesForEachOpen: [[try loadPageElements("quota-page-in-use")]])
     await chrome.setUnreadable([otherWindow])
+
+    #expect(try await makeProbe(chrome).fetch(email: "alice@example.com").closedOwnTab)
+}
+
+/// 自己的窗口读不出来（比如 CuaDriver.app 停了）：报错让用户知道，不当成"没找到"。
+@Test func reportsAnUnreadableNewWindow() async throws {
+    let chrome = FakeChrome(windows: [userWindow: ["Inbox"]], pagesForEachOpen: [[nil]])
+    await chrome.setUnreadable([ChromeWindow(pid: 1, windowID: 901)])
 
     await #expect(throws: CuaDriverError.commandFailed(exitCode: 1, message: "")) {
         try await makeProbe(chrome).fetch(email: "alice@example.com")
     }
-    #expect(await chrome.openedEmails.isEmpty)
 }

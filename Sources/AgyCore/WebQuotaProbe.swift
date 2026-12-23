@@ -1,6 +1,7 @@
 import Foundation
+import os
 
-// 网页额度查询的固定流程（DESIGN §4）：打开 → 读取 → 关闭自己的标签页。
+// 网页额度查询的固定流程（DESIGN §4）：在单独的新窗口里打开 → 读取 → 关闭自己的标签页。
 // 不经过任何 AI 模型，不点页面上的任何按钮，只点我们自己那个标签页的关闭按钮。
 //
 // 还不在这里的（由上层负责，第 4 / 5 步）：全局锁（同一时间只查一个号）、冷却时间、
@@ -8,7 +9,7 @@ import Foundation
 
 /// WebQuotaProbe 需要的浏览器操作。真实实现是 ChromeBrowser；测试时用模拟的 Chrome。
 protocol QuotaBrowser: Sendable {
-    /// 在该邮箱对应的 Chrome profile 里打开网址
+    /// 在该邮箱对应的 Chrome profile 里，新开一个窗口打开网址
     func open(_ url: URL, profileEmail: String) async throws
     func windows() async throws -> [ChromeWindow]
     /// 读取窗口。读取之后，之前拿到的 token 全部失效
@@ -19,7 +20,7 @@ protocol QuotaBrowser: Sendable {
 enum WebQuotaError: Error, Equatable, Sendable {
     /// `open` 命令执行失败
     case chromeOpenFailed
-    /// 打开后找不到新标签页（或者同时多了好几个，认不出哪个是我们的）
+    /// 打开后找不到只有一个标签页的新窗口
     case tabNotFound
     /// 重开一次后设置面板仍没有出现。提示用户：先在该账号的 Chrome 里手动打开一次网页版 agy
     case panelNotOpen
@@ -39,9 +40,9 @@ struct WebQuotaProbe: Sendable {
     /// 2026-12-21 改版后额度在 "Usage" 页；原来的 `settingsScreen=Models` 现在打开的是模型设置，没有额度。
     static let quotaURL = URL(string: "https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Usage")!
 
-    /// 各个等待环节的次数和间隔。实测：约 3 秒出现新标签页，约 11 秒面板就绪（DESIGN §10）。
+    /// 各个等待环节的次数和间隔。实测：约 0.5–3 秒出现新窗口，约 11 秒面板就绪（DESIGN §10）。
     struct Timing: Sendable {
-        /// 找新标签页：最多 20 秒
+        /// 找新窗口：最多 20 秒
         var tabPolls = 40
         var tabInterval: Duration = .milliseconds(500)
         /// 等设置面板：最多约 25 秒
@@ -72,7 +73,7 @@ struct WebQuotaProbe: Sendable {
 
     // MARK: - 一次完整的打开 → 读取 → 关闭
 
-    /// 认新标签页、关标签页（和切换账号时关登录页共用）
+    /// 认自己的窗口、关标签页
     private var tabs: ChromeTabs {
         ChromeTabs(browser: browser, sleep: sleep,
                    findPolls: timing.tabPolls, findInterval: timing.tabInterval,
@@ -80,14 +81,14 @@ struct WebQuotaProbe: Sendable {
     }
 
     private func attempt(email: String) async throws -> WebQuotaResult {
-        // 1. 打开前记下每个窗口的标签页标题，打开后才能认出哪个是新的
-        let before = try await tabs.snapshot()
+        // 1. 打开前记下已有的窗口，打开后才能认出哪个是新的
+        let before = Set(try await browser.windows())
 
         // 2. 打开
         try await browser.open(Self.quotaURL, profileEmail: email)
 
-        // 3. 找到自己的标签页
-        var own = try await tabs.findNewTab(since: before)
+        // 3. 找到自己的窗口
+        var own = try await tabs.findNewWindow(since: before)
 
         // 4. 等设置面板出现并解析。不论成功失败，5. 都要关掉自己的标签页
         let outcome: Result<(page: QuotaPage, readAt: Date), any Error>
@@ -96,9 +97,12 @@ struct WebQuotaProbe: Sendable {
         } catch {
             outcome = .failure(error)
         }
-        // 位置、数量、标题都对得上，标题也像额度页，才点，绝不误关用户的标签页
+        // 窗口里只有这一个标签页，标题没变、也像额度页，才点，绝不误关用户的标签页
         let title = own.title
-        let closed = await tabs.close(own) { $0 == title && Self.looksLikeQuotaPage(title: $0) } == .closed
+        let closing = await tabs.close(own) { $0 == title && Self.looksLikeQuotaPage(title: $0) }
+        if closing != .closed {
+            Logger.quota.notice("Own tab left open: \(closing.rawValue, privacy: .public)")
+        }
         let (page, readAt) = try outcome.get()
 
         // 6. 核对邮箱：不一致就丢弃结果
@@ -107,7 +111,7 @@ struct WebQuotaProbe: Sendable {
         }
         let snapshot = QuotaSnapshot(email: email, fetchedAt: readAt, source: .web, plan: page.plan,
                                      detectedTier: page.detectedTier, groups: page.groups)
-        return WebQuotaResult(snapshot: snapshot, closedOwnTab: closed)
+        return WebQuotaResult(snapshot: snapshot, closedOwnTab: closing == .closed)
     }
 
     /// 关闭前的最后一道保险：标题里必须有 "antigravity"（页面标题 "Antigravity"，
@@ -117,12 +121,12 @@ struct WebQuotaProbe: Sendable {
     }
 
     /// 每隔一段时间读一次，直到设置面板出现并解析成功。
-    private func waitForPanel(_ own: inout NewTab) async throws -> (page: QuotaPage, readAt: Date) {
+    private func waitForPanel(_ own: inout OwnTab) async throws -> (page: QuotaPage, readAt: Date) {
         var lastError = QuotaPageError.settingsPanelNotOpen
         for poll in 0..<timing.pagePolls {
             if poll > 0 { try await sleep(timing.pageInterval) }
             guard let state = try await tabs.state(of: own.window),
-                  let tab = own.locate(in: state.tabs) else {
+                  let tab = OwnTab.locate(in: state.tabs) else {
                 continue   // 窗口或标签页暂时对不上，等下一次
             }
             own.title = tab.title
@@ -164,9 +168,11 @@ struct ChromeBrowser: QuotaBrowser {
         let previous = await focus?.frontmost()
         // -g：请求在后台打开。但 Chrome 收到网址后仍会自己切到前台，所以还要靠 focus 还回去
         // -n -a "Google Chrome" --args …：Chrome 已在运行时，新进程会把参数转交给它，然后自己退出
+        // --new-window：不管该 profile 有没有窗口，都单独开一个，不挤进用户的标签栏（原因见 ChromeTabs）
         // --profile-email：由 Chrome 按邮箱找到对应的 profile，本工具不读 Chrome 的任何文件（DESIGN §2）
         let result = try await runner.run("/usr/bin/open", [
-            "-g", "-na", "Google Chrome", "--args", "--profile-email=\(profileEmail)", url.absoluteString,
+            "-g", "-na", "Google Chrome", "--args", "--new-window", "--profile-email=\(profileEmail)",
+            url.absoluteString,
         ])
         guard result.exitCode == 0 else { throw WebQuotaError.chromeOpenFailed }
         if let focus {

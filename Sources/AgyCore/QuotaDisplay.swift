@@ -283,7 +283,7 @@ public enum QuotaDisplay {
         case WebQuotaError.chromeOpenFailed:
             return "无法打开 Chrome。"
         case WebQuotaError.tabNotFound:
-            return "没找到新打开的标签页，请稍后重试。"
+            return "没找到新打开的 Chrome 窗口，请稍后重试。"
         case WebQuotaError.panelNotOpen:
             return "额度面板没有打开：请先在该账号的 Chrome 里手动打开一次网页版 agy，完成首次设置。"
         case WebQuotaError.accountMismatch:

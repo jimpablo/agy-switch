@@ -486,7 +486,7 @@ struct AccountRow: View {
         case .failed(let message):
             return (message, .red)
         case .tabLeftOpen:
-            return ("额度已更新，但没能确认关掉打开的标签页，请在 Chrome 里手动关掉。", .orange)
+            return ("额度已更新，但没能确认关掉打开的额度页，请在 Chrome 里手动关掉。", .orange)
         case .idle, .waiting, .refreshing:
             return nil
         }

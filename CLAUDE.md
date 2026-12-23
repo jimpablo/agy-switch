@@ -59,7 +59,7 @@ Releases are DMGs on GitHub Releases (no Homebrew yet, DESIGN §9). The version 
   - If agy is logged in to an email that isn't on the board, `current` becomes nil and `current.json` is removed. No row is marked current. The app doesn't add the account, prompt about it, or store its email: the user often leaves accounts off on purpose (DESIGN §8.3).
   - Refresh-all is strictly sequential, in board order (user decision, DESIGN §4). Never parallelize it.
   - The user can reorder accounts by dragging or via the context menu (`Dashboard.moveAccounts`). The order is saved in `accounts.json`.
-  - Refresh and switch are mutually exclusive (`beginSwitch` / `endSwitch`), because the quota probe identifies its tab as "the new tab".
+  - Refresh and switch are mutually exclusive (`beginSwitch` / `endSwitch`), because the quota probe identifies its tab as "the new window".
 - `EmailInput`: cleans a manually typed email (full-width `＠` / `。` from the Pinyin input method, whitespace, case) and checks its format. Users often type with a Chinese input method enabled.
 - `QuotaDisplay`: pure display formatting (remaining text, the 4 columns in the official agy order `Gemini weekly`, `Gemini 5h`, `Claude/GPT weekly`, `Claude/GPT 5h`, tier, countdown, age, error messages, the copyable row `summary`, the header's per-column counts `columnSummary`, the click-to-open cell `details`). No automatic sorting (user decision): accounts are shown in the user's own order.
 - `QuotaPace`: weekly usage pace (DESIGN §7.2.1). Compares the remaining with an even 7-day spend (`time to reset / 7 days`, measured against now) and grades it ahead / on track / over / far over. For weekly windows with a pace, the grade picks the color instead of the "below 20%" rule. The bar draws the even-pace marker; the cell's third line shows "富余 / 节奏正常 / 超支 N 天".
@@ -73,7 +73,7 @@ Releases are DMGs on GitHub Releases (no Homebrew yet, DESIGN §9). The version 
     - Login (default) uses `AccountSwitch(target: nil)`. It switches the login, so the account becomes current and is queried through agy. The user pastes the link into that account's Chrome profile (the email isn't known yet, so the app can't open the profile itself).
     - Manual email entry doesn't switch. The account is queried through the web, so Chrome needs a profile signed in to that email.
   - `SwitchSheet` and `AddAccountSheet` share `LoginFlowView` and `LoginFlowButtons`.
-  - `Logger.switching` (`Log.swift`) writes notice-level switch steps to the system log. Never log emails, auth codes, links or tab titles. Read with `/usr/bin/log show --last 1h --predicate 'subsystem == "io.github.jimpablo.AgySwitch"'` (zsh's builtin `log` shadows it).
+  - `Logger.switching` (`Log.swift`) writes notice-level switch steps to the system log; `Logger.quota` writes why the quota window wasn't found or closed. Never log emails, auth codes, links or tab titles. Read with `/usr/bin/log show --last 1h --predicate 'subsystem == "io.github.jimpablo.AgySwitch"'` (zsh's builtin `log` shadows it).
   - The current account is stored in `current.json`. It is set by a login through this tool, and corrected from agy's statusLine `email` (DESIGN §8.3).
 - App (`App/AgySwitch/`): `DashboardView`, `AccountRow`, `SwitchSheet` (+ `LoginFlowView`), `AddAccountSheet`.
   - The app icon is `AppIcon.icon` (Icon Composer format, vector SVG layers; DESIGN §9.2). Its colored shadow is `"kind": "layer-color"`; other values make actool fail. `scripts/export-icon.swift` exports the system-rendered PNG for the README. If a Debug build shows the generic icon, the system icon cache is stale (incremental builds don't change the `.app` folder's date): `touch` the app and `lsregister -f` it.
@@ -90,7 +90,7 @@ Releases are DMGs on GitHub Releases (no Homebrew yet, DESIGN §9). The version 
 **Web page (any account).** Fixed, deterministic flow; no AI model is involved.
 
 ```sh
-open -g -na "Google Chrome" --args --profile-email=<email> \
+open -g -na "Google Chrome" --args --new-window --profile-email=<email> \
   "https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Usage"
 ```
 
@@ -104,7 +104,8 @@ Since the 2026-12-21 redesign the quota is on the "Usage" settings screen (panel
    - Only the settings panel counts as "ready". The first visit of a profile may not open it, so reopen once.
    - If settings is open on another screen (the sidebar's account button is there but no "Usage" heading), report `otherSettingsScreen` ("网页可能改版了") without reopening; that is how the old URL failed after the redesign.
 3. Close only our own tab by pressing its tab-strip "Close" button. Never use Cmd+W.
-   - Our tab is the one tab title that wasn't there before `open` (if several differ, the selected one). Strip the ` - Memory usage …` suffix before comparing.
+   - Always open a separate window (`--new-window`), even if the profile already has one. Never open the page inside a user's window: with many tabs Chrome drops the tabs' "Close" buttons, and tabs the user opens or closes meanwhile break the detection (DESIGN §10.1).
+   - Our tab is the only tab of a window that wasn't there before `open`. The user's existing windows are never read. Strip the ` - Memory usage …` suffix from titles.
    - Only press Close if the tab title contains "antigravity".
    - The button is the AXButton "Close" whose `parent_index` is the tab (AXRadioButton, subrole AXTabButton).
 4. Parse English text only:
